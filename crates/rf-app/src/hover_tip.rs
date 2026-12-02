@@ -425,6 +425,7 @@ fn show_now(key: ItemTipKey, is_swap: bool, cx: &mut App) {
     else {
         return;
     };
+    let was_shown = h.shown;
     if data.owner_hwnd == 0 || rf_win::dock::foreground_root() != data.owner_hwnd {
         dismiss(cx);
         return;
@@ -440,7 +441,6 @@ fn show_now(key: ItemTipKey, is_swap: bool, cx: &mut App) {
     };
     let size_logical = estimate_card_size(data.entry.shown(), &rows, data.git.is_some());
     let rect = place_tip(cursor, size_logical, data.scale, data.work);
-    let was_shown = h.shown;
     let generation = {
         let host = host_g(cx);
         host.generation += 1;
