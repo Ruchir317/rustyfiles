@@ -24,7 +24,6 @@ const LOOK_EVERY: Duration = Duration::from_millis(100);
 pub enum TipInput<K> {
     Item(Option<K>),
     Press,
-    Block(bool),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -41,13 +40,12 @@ pub struct HoverTipMachine<K> {
     dwell: Option<(K, u64)>,
     leave_due: Option<u64>,
     on_item: Option<K>,
-    blocked: bool,
     suppressed: Option<K>,
 }
 
 impl<K> Default for HoverTipMachine<K> {
     fn default() -> Self {
-        Self { shown: None, dwell: None, leave_due: None, on_item: None, blocked: false, suppressed: None }
+        Self { shown: None, dwell: None, leave_due: None, on_item: None, suppressed: None }
     }
 }
 
@@ -73,10 +71,6 @@ impl<K: Clone + PartialEq> HoverTipMachine<K> {
 
     pub fn input(&mut self, now_ms: u64, input: TipInput<K>) -> TipOutput<K> {
         match input {
-            TipInput::Block(on) => {
-                self.blocked = on;
-                if on { self.hide() } else { TipOutput::Nothing }
-            }
             TipInput::Press => {
                 self.suppressed = self.on_item.clone();
                 self.hide()
@@ -85,9 +79,6 @@ impl<K: Clone + PartialEq> HoverTipMachine<K> {
                 self.on_item = k.clone();
                 if self.suppressed.is_some() && self.suppressed != k {
                     self.suppressed = None;
-                }
-                if self.blocked {
-                    return TipOutput::Nothing;
                 }
                 match (self.shown.clone(), k) {
                     (Some(cur), Some(next)) => {
@@ -130,9 +121,6 @@ impl<K: Clone + PartialEq> HoverTipMachine<K> {
     }
 
     pub fn tick(&mut self, now_ms: u64) -> TipOutput<K> {
-        if self.blocked {
-            return self.hide();
-        }
         if let Some(due) = self.leave_due
             && now_ms >= due
         {
@@ -560,7 +548,7 @@ impl Render for HoverTipView {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{HoverTipMachine, Rect, TipInput, TipOutput, place_tip};
 
     #[test]
     fn dwell_opens_after_400_ms_and_not_before() {
@@ -593,7 +581,7 @@ mod tests {
     }
 
     #[test]
-    fn press_and_block_hide_and_suppress() {
+    fn press_hides_and_suppresses_until_leave() {
         let mut m = HoverTipMachine::new();
         m.input(0, TipInput::Item(Some(1)));
         assert_eq!(m.tick(400), TipOutput::Show(1));
@@ -602,7 +590,6 @@ mod tests {
         assert_eq!(m.tick(900), TipOutput::Nothing);
         m.input(910, TipInput::Item(Some(2)));
         assert_eq!(m.tick(1310), TipOutput::Show(2));
-        assert_eq!(m.input(1320, TipInput::Block(true)), TipOutput::Hide);
     }
 
     #[test]
