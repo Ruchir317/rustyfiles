@@ -261,7 +261,9 @@ pub fn hover(anchor: Option<(ItemTipKey, ItemTipData)>, cx: &mut App) {
 }
 
 pub fn update_media(path: &PathBuf, media: Vec<(&'static str, String)>, cx: &mut App) {
-    let Some(h) = cx.try_global::<HoverTipHost>() else { return };
+    if !cx.has_global::<HoverTipHost>() {
+        return;
+    }
     if let Some((_, ref mut d)) = cx.global_mut::<HoverTipHost>().anchor
         && d.path.as_ref() == Some(path)
     {
@@ -423,7 +425,7 @@ fn show_now(key: ItemTipKey, is_swap: bool, cx: &mut App) {
     else {
         return;
     };
-    if data.owner_hwnd == 0 || geo::foreground_root() != data.owner_hwnd {
+    if data.owner_hwnd == 0 || rf_win::dock::foreground_root() != data.owner_hwnd {
         dismiss(cx);
         return;
     }
@@ -457,7 +459,7 @@ fn show_now(key: ItemTipKey, is_swap: bool, cx: &mut App) {
         if cx.update(|cx| {
             cx.try_global::<HoverTipHost>().is_none_or(|h| h.generation != generation)
                 || crate::fluent_menu::is_open(cx)
-                || geo::foreground_root() != owner_hwnd
+                || rf_win::dock::foreground_root() != owner_hwnd
         }) {
             return;
         }
@@ -503,7 +505,7 @@ fn look_once(generation: u64, owner_hwnd: isize, cx: &mut App) -> bool {
     if !h.shown || h.generation != generation {
         return false;
     }
-    if crate::fluent_menu::is_open(cx) || geo::foreground_root() != owner_hwnd {
+    if crate::fluent_menu::is_open(cx) || rf_win::dock::foreground_root() != owner_hwnd {
         dismiss(cx);
         return false;
     }
