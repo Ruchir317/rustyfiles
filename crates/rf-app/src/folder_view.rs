@@ -1493,7 +1493,7 @@ impl FolderView {
                     .child(div().flex_shrink_0().on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, _| this.icon_hit = true)).child(download_marked(link_marked(
                         faded(match &shell_icon {
                             Some(im) => img(im.clone()).size(px(16.)).flex_shrink_0().into_any_element(),
-                            None => crate::settings::loading_icon(icons::icon_for(cat), px(16.), theme::kind_color(cat, p.dark)),
+                            None => crate::settings::loading_icon(icons::icon_for(cat), px(16.), theme::kind_color(cat, p.dark), is_dir),
                         }, dim, px(16.)),
                         px(16.),
                         e.link,
@@ -3613,18 +3613,26 @@ impl FolderView {
         cx.notify();
     }
 
-    /// One size step bigger (`delta` > 0) or smaller, as Explorer's Ctrl+wheel goes: from the details list up into the grid at its
-    /// smallest, through the grid's sizes, and from the smallest grid down into the details list again.
+    /// One size step bigger (`delta` > 0) or smaller, as Explorer's Ctrl+wheel goes: Details, List, then the grid from its smallest
+    /// size up, and back down the same way. (The List step was missing until 1.0.7: from the smallest grid it went straight to
+    /// Details.)
     pub fn zoom(&mut self, delta: i32, cx: &mut Context<Self>) {
+        let list = self.view_mode == ViewMode::Grid && self.grid_style == GridStyle::List;
         if self.view_mode != ViewMode::Grid || self.grid_style != GridStyle::Tiles {
             if delta > 0 {
-                self.grid_size = 0;
-                self.set_view_mode(ViewMode::Grid, cx);
+                if self.view_mode == ViewMode::Details {
+                    self.set_layout(ViewMode::Grid, GridStyle::List, cx);
+                } else {
+                    self.grid_size = 0;
+                    self.set_view_mode(ViewMode::Grid, cx);
+                }
+            } else if list {
+                self.set_view_mode(ViewMode::Details, cx);
             }
             return;
         }
         if delta < 0 && self.grid_size == 0 {
-            self.set_view_mode(ViewMode::Details, cx);
+            self.set_layout(ViewMode::Grid, GridStyle::List, cx);
             return;
         }
         let n = (self.grid_size as i32 + delta).clamp(0, GRID_SIZES.len() as i32 - 1) as u8;
@@ -3968,7 +3976,7 @@ impl FolderView {
         });
         // Settings › "Windows' icons while pictures load": until the tile's own picture comes, Windows' icon for the type (one for
         // every plain folder, one per file type) instead of ours
-        let placeholder = thumb.is_none() && cx.global::<crate::settings::Settings>().windows_placeholder_icons;
+        let placeholder = thumb.is_none() && cx.global::<crate::settings::Settings>().windows_placeholder_icons.applies(e.is_dir());
         let thumb = if placeholder {
             self.parent_of(ei).map(|d| d.to_path_buf()).and_then(|d| self.images.update(cx, |c, cx| c.windows_icon(&d, e, thumb_px, cx)))
         } else {
@@ -3984,7 +3992,7 @@ impl FolderView {
                 let (fw, fh) = if iw >= ih { (visual_px, visual_px * (ih / iw)) } else { (visual_px * (iw / ih), visual_px) };
                 (img(im).w(fw).h(fh).flex_shrink_0().object_fit(ObjectFit::Contain).when(is_thumb, |i| i.rounded(px(4.))).into_any_element(), visual_px)
             }
-            None => (crate::settings::loading_icon(icons::icon_for(cat), visual_px * 0.6, theme::kind_color(cat, p.dark)), visual_px * 0.6),
+            None => (crate::settings::loading_icon(icons::icon_for(cat), visual_px * 0.6, theme::kind_color(cat, p.dark), e.is_dir()), visual_px * 0.6),
         };
         let visual = faded(visual, dim, drawn_px);
         // a video's thumbnail looked like a picture's: a small play mark in its corner (issue 452)
@@ -4783,9 +4791,18 @@ impl FolderView {
             match self.view_mode {
                 ViewMode::Details => {
                     let pad = 4.0;
-                    let h = f32::from(self.row_h());
+                    let rows = if self.grouped() { self.rows.len() } else { n };
+                    // the list's own pitch: it puts row i at i x its height in WHOLE device pixels, so at 175 % a 30 px row is 29.71 px
+                    // apart and 30 drifted by 0.29 px a row, two rows off by row 100 (issue 807)
+                    let h = self
+                        .scroll
+                        .0
+                        .borrow()
+                        .last_item_size
+                        .map(|s| f32::from(s.contents.height) / rows.max(1) as f32)
+                        .filter(|h| *h > 1.0)
+                        .unwrap_or_else(|| f32::from(self.row_h()));
                     if y1 >= pad {
-                        let rows = if self.grouped() { self.rows.len() } else { n };
                         let first = ((y0 - pad).max(0.0) / h) as usize;
                         let last = (((y1 - pad) / h) as usize).min(rows - 1);
                         for r in first..=last.max(first).min(rows - 1) {
@@ -5455,8 +5472,8 @@ impl FolderView {
     }
 
     /// A wheel click on a folder opens it in a new tab, in front or behind as Settings › "Always switch to a newly opened tab" says;
-    /// with Shift held, the other way this once, as in browsers (Discord, 2026-12-02: "a foreground tab instead ... no keyboard
-    /// modifier toggles this behavior on the fly").
+    /// with Shift held, the other way this once, as in browsers: a key that turns the choice
+    /// round for one click.
     fn middle_open(&mut self, vi: usize, shift: bool, cx: &mut Context<Self>) {
         let Some(&ei) = self.visible.get(vi) else { return };
         if self.entries[ei as usize].is_dir() {
@@ -6506,7 +6523,7 @@ impl FolderView {
                         .child(div().flex_shrink_0().on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, _| this.icon_hit = true)).child(download_marked(link_marked(
                             faded(match &shell_icon {
                                 Some(im) => img(im.clone()).size(px(16.)).flex_shrink_0().into_any_element(),
-                                None => crate::settings::loading_icon(icons::icon_for(cat), px(16.), theme::kind_color(cat, p.dark)),
+                                None => crate::settings::loading_icon(icons::icon_for(cat), px(16.), theme::kind_color(cat, p.dark), e.is_dir()),
                             }, dim, px(16.)),
                             px(16.),
                             e.link,
@@ -7059,8 +7076,19 @@ impl FolderView {
             );
         }
 
-        let mut drive_grid = div().grid().grid_cols(tile_cols(avail, 240., 340., 12.)).gap_3();
+        // (the cards of each group: with the groups off they are all in the first)
+        let split_drives = cx.global::<crate::settings::Settings>().home_split_drives;
+        let mut drive_cards: [Vec<AnyElement>; 3] = Default::default();
         for (i, d) in drives.into_iter().enumerate() {
+            let slot = if !split_drives {
+                0
+            } else {
+                match d.kind {
+                    rf_win::DriveKind::Removable | rf_win::DriveKind::Optical => 1,
+                    rf_win::DriveKind::Network => 2,
+                    _ => 0,
+                }
+            };
             let root = d.root.clone();
             let usage_root = d.root.clone();
             let shell_icon = if windows_file_explorer_theme {
@@ -7073,18 +7101,35 @@ impl FolderView {
             let frac = d.used_fraction();
             let bar_color = if frac > 0.9 { p.danger } else { p.accent };
             let menu_root = root.clone();
-            drive_grid = drive_grid.child(
+            drive_cards[slot].push(
                 card(("drive", i).into())
+                    .min_w_0()
                     .child(
                         h_flex()
                             .gap_3()
                             .items_center()
                             .child(home_icon(pack_icon(cx, places::drive_icon_names(d.kind), 28.).or(shell_icon), places::drive_icon(&d), 28., (!windows_file_explorer_theme).then_some(p.text_secondary)))
                             .child(
+                                // (min_w_0 and the ellipsis: a long network drive name (a share name with its server) pushed
+                                // the bar and the usage button out of the card)
                                 v_flex()
                                     .flex_1()
+                                    .min_w_0()
                                     .gap_1()
-                                    .child(div().text_sm().child(crate::places::drive_name(&d)))
+                                    .child({
+                                        // the whole name on hover, as it is cut short when it does not fit
+                                        let full: SharedString = crate::places::drive_name(&d).into();
+                                        let tip = full.clone();
+                                        div()
+                                            .id(("drive-name", i))
+                                            .text_sm()
+                                            .min_w_0()
+                                            .overflow_hidden()
+                                            .text_ellipsis()
+                                            .whitespace_nowrap()
+                                            .tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(w, cx))
+                                            .child(full)
+                                    })
                                     .child(
                                         div()
                                             .h(px(6.))
@@ -7097,10 +7142,14 @@ impl FolderView {
                                     .child(
                                         h_flex()
                                             .justify_between()
+                                            .gap_2()
+                                            .min_w_0()
+                                            .overflow_hidden()
+                                            .whitespace_nowrap()
                                             .text_xs()
                                             .text_color(p.text_secondary)
-                                            .child(if d.total > 0 { format!("{} {} / {}", format::size(d.free), t!("boş"), format::size(d.total)) } else { String::new() })
-                                            .when(d.total > 0, |r| r.child(format!("{}%", (frac * 100.).round() as u32))),
+                                            .child(div().min_w_0().overflow_hidden().text_ellipsis().child(if d.total > 0 { format!("{} {} / {}", format::size(d.free), t!("boş"), format::size(d.total)) } else { String::new() }))
+                                            .when(d.total > 0, |r| r.child(div().flex_shrink_0().child(format!("{}%", (frac * 100.).round() as u32)))),
                                     ),
                             )
                             // where the space goes, as its own tab (the card itself opens the drive)
@@ -7108,6 +7157,7 @@ impl FolderView {
                                 div()
                                     .id(("drive-usage", i))
                                     .size(px(28.))
+                                    .flex_shrink_0()
                                     .flex()
                                     .items_center()
                                     .justify_center()
@@ -7128,8 +7178,26 @@ impl FolderView {
                             cx.stop_propagation();
                             cx.emit(FolderEvent::SidebarMenu(menu_root.clone()));
                         }),
-                    ),
+                    )
+                    .into_any_element(),
             );
+        }
+        let mut drive_sections: Vec<AnyElement> = Vec::new();
+        if shown("drives") {
+            let [local, removable, network_drives] = drive_cards;
+            let groups: [(&str, &'static str, Vec<AnyElement>); 3] = if split_drives {
+                [("drives_local", t!("Yerel diskler"), local), ("drives_removable", t!("Çıkarılabilir sürücüler"), removable), ("drives_network", t!("Ağ sürücüleri"), network_drives)]
+            } else {
+                [("drives", t!("Sürücüler"), local), ("drives_removable", "", removable), ("drives_network", "", network_drives)]
+            };
+            for (key, title, cards) in groups {
+                if cards.is_empty() || !shown(key) {
+                    continue;
+                }
+                drive_sections.push(
+                    v_flex().gap_4().child(section(title)).child(div().grid().grid_cols(tile_cols(avail, 240., 340., 12.)).gap_3().children(cards)).into_any_element(),
+                );
+            }
         }
 
         // phones and cameras (not drives): none connected = no group at all
@@ -7230,8 +7298,9 @@ impl FolderView {
                 crate::icon_theme::image_names(cat, ext)
             };
             let picture = item_icon(cx, &r.target, &names, cat, ext, is_dir, 16.);
+            let use_win = windows_icons.applies(is_dir);
             // Settings › "Windows' icons while pictures load": Windows' own icon for the item's type, as the lists show, instead of ours
-            let picture = match (picture, windows_icons, r.target.parent()) {
+            let picture = match (picture, use_win, r.target.parent()) {
                 (None, true, Some(dir)) => self.images.update(cx, |c, cx| c.windows_icon(dir, &e, crate::image_cache::ICON_PX, cx)),
                 (picture, _, _) => picture,
             };
@@ -7252,7 +7321,7 @@ impl FolderView {
                     .cursor_pointer()
                     // (with Windows' icons, nothing of ours stands in for one still on its way)
                     .child(match picture {
-                        None if windows_icons => div().size(px(16.)).flex_shrink_0().into_any_element(),
+                        None if use_win => div().size(px(16.)).flex_shrink_0().into_any_element(),
                         picture => home_icon(picture, icons::icon_for(cat), 16., Some(theme::kind_color(cat, p.dark))),
                     })
                     .child(div().w(px(260.)).flex_shrink_0().overflow_hidden().text_ellipsis().whitespace_nowrap().child(shown))
@@ -7385,7 +7454,7 @@ impl FolderView {
                     .p_6()
                     .gap_4()
                     .when(shown("quick"), |d| d.child(section(t!("Hızlı Erişim"))).child(pinned_grid).child(div().h_2()))
-                    .when(shown("drives"), |d| d.child(section(t!("Sürücüler"))).child(drive_grid))
+                    .children(drive_sections)
                     .when(has_devices, |d| d.child(div().h_2()).child(section(t!("Cihazlar"))).child(device_grid))
                     .when(has_network, |d| d.child(div().h_2()).child(section(t!("Ağ konumları"))).child(network_grid))
                     .when(has_tags, |d| d.child(div().h_2()).child(section(t!("Etiketler"))).child(tag_grid))
@@ -7786,7 +7855,7 @@ fn static_column(
                             .when(!on, |d| d.hover(|s| s.bg(hover)).text_color(pal.text_secondary))
                             .child(match &shell_icon {
                                 Some(im) => img(im.clone()).size(px(16.)).flex_shrink_0().into_any_element(),
-                                None => crate::settings::loading_icon(icons::icon_for(cat), px(16.), theme::kind_color(cat, pal.dark)),
+                                None => crate::settings::loading_icon(icons::icon_for(cat), px(16.), theme::kind_color(cat, pal.dark), is_dir),
                             })
                             .child(div().flex_1().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().child(crate::rtl::display_text(&shown_name(e, show_ext))))
                             .when(is_dir, |d| d.child(Icon::new(L::ChevronRight).size(px(12.)).text_color(pal.text_tertiary)))
@@ -7948,13 +8017,14 @@ const RENAME_INSET: f32 = 5.;
 /// column takes what is free, so the strip is made on purpose. The rows, their hover and selection fill and the column headings all
 /// end before it; the scrollbar, when shown, lies over its outer part.
 ///
-/// HOW WIDE (a fixed 24 px does not suit big monitors): 3 % of the list's width, never
-/// under 24 px and never over 56. A fixed strip is the same few millimetres on every screen, since these are the pixels Windows'
+/// HOW WIDE (a fixed 24 px does not suit big monitors): 2 % of the list's width, never
+/// under 20 px and never over 36 (3 % and 24 to 56 until 1.0.7: beside the preview pane the strip looked like a gap that
+/// wasted the list's room, issue 786). A fixed strip is the same few millimetres on every screen, since these are the pixels Windows'
 /// display scaling multiplies, but beside a list 1600 px wide it is a sliver, and that is where the name column has width to
 /// spare. So a narrow list (a small window, two panes, the preview pane open) keeps the 24 px it can afford and a wide one gets
 /// up to 56. Pure.
 pub(crate) fn details_gutter(list_width: f32) -> f32 {
-    (list_width * 0.03).clamp(24., 56.)
+    (list_width * 0.02).clamp(20., 36.)
 }
 
 #[cfg(test)]
@@ -7963,13 +8033,13 @@ mod gutter_tests {
 
     #[test]
     fn the_strip_grows_with_the_list_between_its_two_ends() {
-        assert_eq!(details_gutter(0.), 24.);
-        assert_eq!(details_gutter(740.), 24., "a 1300 px window with the sidebar and the preview pane");
-        assert_eq!(details_gutter(800.), 24.);
-        assert_eq!(details_gutter(1200.), 36.);
-        assert_eq!(details_gutter(1600.), 48., "the list of the picture in issue 25 (a 2560 px window)");
-        assert_eq!(details_gutter(1900.), 56.);
-        assert_eq!(details_gutter(4000.), 56.);
+        assert_eq!(details_gutter(0.), 20.);
+        assert_eq!(details_gutter(740.), 20., "a 1300 px window with the sidebar and the preview pane");
+        assert_eq!(details_gutter(1000.), 20.);
+        assert_eq!(details_gutter(1200.), 24.);
+        assert_eq!(details_gutter(1600.), 32., "the list of the picture in issue 25 (a 2560 px window)");
+        assert_eq!(details_gutter(1800.), 36.);
+        assert_eq!(details_gutter(4000.), 36.);
     }
 
     #[test]

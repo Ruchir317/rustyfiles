@@ -173,12 +173,33 @@ impl LeftIsland {
         cx.notify();
     }
 
-    /// A right click at `at` (the window's logical px): on the island's empty glass it starts Task Manager; on the logo or the field it is
-    /// theirs and does nothing here.
-    fn right_click(&mut self, at: Point<Pixels>, cx: &mut Context<Self>) {
+    /// Opens the dock's glass context menu anchored at the current cursor X position.
+    fn open_glass_menu(&self, cx: &mut App) {
+        let Some((x, _)) = rf_win::dock::panel::cursor() else { return };
+        super::island_menu::open(
+            super::island_menu::MenuRequest {
+                kind: Kind::Left,
+                spot: super::island_menu::Spot::Glass,
+                mon: self.mon,
+                offered: Vec::new(),
+                tray: false,
+                anchor_x: x as f32,
+                glass: self.glass.clone(),
+            },
+            cx,
+        );
+    }
+
+    /// A right click at `at` (the window's logical px): on the island's empty glass (or anywhere on the island with Shift held) it
+    /// opens the dock's menu; on the logo or a pinned launcher without Shift it is theirs and does nothing here.
+    fn right_click(&mut self, at: Point<Pixels>, shift: bool, cx: &mut Context<Self>) {
         // While the glass has grown into the Start panel this row is its bottom row, under the panel's own content: a right click on
-        // its empty glass is not a request for Task Manager.
+        // its empty glass is not a request for the dock's menu.
         if super::grow_host::island_fade(self.mon, Kind::Left, cx).is_some() {
+            return;
+        }
+        if shift {
+            self.open_glass_menu(cx);
             return;
         }
         let k = super::host::size_on(self.mon, cx);
@@ -199,19 +220,7 @@ impl LeftIsland {
             super::empty::left_controls_secondary(self.search)
         };
         if super::empty::side_is_empty(self.wanted_length(cx), super::host::side_height_on(self.mon, cx), &controls, point) {
-            let Some((x, _)) = rf_win::dock::panel::cursor() else { return };
-            super::island_menu::open(
-                super::island_menu::MenuRequest {
-                    kind: Kind::Left,
-                    spot: super::island_menu::Spot::Glass,
-                    mon: self.mon,
-                    offered: Vec::new(),
-                    tray: false,
-                    anchor_x: x as f32,
-                    glass: self.glass.clone(),
-                },
-                cx,
-            );
+            self.open_glass_menu(cx);
         }
     }
 
@@ -430,7 +439,11 @@ impl Render for LeftIsland {
             // when the Start panel is ours)
             // (a plain handler, NOT a listener of this view: opening the panel makes every left island draw again, and a view cannot be
             // updated from inside its own update; the first version did that and the dock ended with a panic on the first right click)
-            .on_mouse_up(MouseButton::Right, move |_, _, cx| {
+            .on_mouse_up(MouseButton::Right, move |ev: &MouseUpEvent, _, cx| {
+                // Shift+Right-click anywhere on the island opens the dock's own menu instead of Start's.
+                if ev.modifiers.shift {
+                    return;
+                }
                 cx.stop_propagation();
                 if own_start(cx) {
                     super::panel::start_system_menu_on(mon, cx);
@@ -462,7 +475,16 @@ impl Render for LeftIsland {
             // (away: the panel's field stands in its place, same size, same look, with the keyboard; this one keeps its room, so the
             // weather does not move, and takes the press for the panel's field, which lies under this window: the text cursor over it,
             // and a press gives the keyboard to the panel's field and does not close the panel)
-            .when(field_hidden, |d| d.opacity(0.0).cursor_text().on_mouse_down(MouseButton::Left, |_, _, cx| super::panel::focus_start_field(cx)))
+            .when(field_hidden, |d| {
+                d.opacity(0.0)
+                    .cursor_text()
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| super::panel::focus_start_field(cx))
+                    .on_mouse_down(MouseButton::Right, |ev, window, cx| {
+                        cx.stop_propagation();
+                        let pos = window.bounds().origin + ev.position;
+                        cx.defer(move |cx| super::panel::start_field_context_menu(pos, cx));
+                    })
+            })
             .when(!field_hidden, |d| d.cursor_pointer().hover(move |s| s.bg(pressed)).active(move |s| s.bg(plate)))
             .child(Icon::new(L::Search).size(px(plan::FIELD_ICON * k)).flex_shrink_0().text_color(secondary))
             // what is being typed in the panel above is shown here too; the panel's own field takes the keys (this window is never
@@ -482,6 +504,12 @@ impl Render for LeftIsland {
                         super::actions::open_quick_search();
                     }
                 })
+                // The search pill is a button (not a text input while Start is closed), so right-clicking it offers an easy
+                // target for the dock's context menu without needing to aim at the narrow edge padding.
+                .on_mouse_up(MouseButton::Right, cx.listener(|me, _, _, cx| {
+                    cx.stop_propagation();
+                    me.open_glass_menu(cx);
+                }))
             }));
 
         // the picture at the left of the temperature and, when the display has room, the condition in words under it
@@ -506,7 +534,15 @@ impl Render for LeftIsland {
                 .items_center()
                 .opacity(weather_alpha)
                 // (the panel's widened field lies under this part of the island's window: a press here is a press on that field)
-                .when(field_hidden, |d| d.cursor_text().on_mouse_down(MouseButton::Left, |_, _, cx| super::panel::focus_start_field(cx)))
+                .when(field_hidden, |d| {
+                    d.cursor_text()
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| super::panel::focus_start_field(cx))
+                        .on_mouse_down(MouseButton::Right, |ev, window, cx| {
+                            cx.stop_propagation();
+                            let pos = window.bounds().origin + ev.position;
+                            cx.defer(move |cx| super::panel::start_field_context_menu(pos, cx));
+                        })
+                })
                 .child(Icon::new(picture_icon(plan::weather_picture(o.code, o.is_day))).size(px(plan::WEATHER_ICON * k)).flex_shrink_0().text_color(pal.text().hsla()))
                 .child(text)
         });
@@ -543,6 +579,9 @@ impl Render for LeftIsland {
                             .child(face)
                             .on_click(move |_, _, _| super::actions::click_app_reporting(&for_click, rf_win::dock::foreground_root(), |_| {}))
                             .on_mouse_up(MouseButton::Right, move |ev: &MouseUpEvent, window, cx| {
+                                if ev.modifiers.shift {
+                                    return;
+                                }
                                 cx.stop_propagation();
                                 let anchor_x = if super::host::vertical(cx) { (f32::from(window.bounds().origin.y) + f32::from(ev.position.y)) * window.scale_factor() } else { (f32::from(window.bounds().origin.x) + f32::from(ev.position.x)) * window.scale_factor() };
                                 super::app_menu::open(super::app_menu::MenuRequest { app: for_menu.clone(), icon: menu_pic.clone(), anchor_x, glass: glass.clone() }, cx);
@@ -553,9 +592,10 @@ impl Render for LeftIsland {
             });
 
         super::host::island_box(pal, fallback, k)
-            // a right click on the glass between and around the controls: Windows' Task Manager (the controls are told from the glass
-            // by their boxes, `empty.rs::left_controls`, which mirror the row below: padding, logo, gap, field; change one, change both)
-            .on_mouse_up(MouseButton::Right, cx.listener(|me, ev: &MouseUpEvent, _, cx| me.right_click(ev.position, cx)))
+            // a right click on the glass between and around the controls (or Shift+Right-click anywhere on the island): dock menu
+            // (the controls are told from the glass by their boxes, `empty.rs::left_controls`, which mirror the row below: padding,
+            // logo, gap, field; change one, change both)
+            .on_mouse_up(MouseButton::Right, cx.listener(|me, ev: &MouseUpEvent, _, cx| me.right_click(ev.position, ev.modifiers.shift, cx)))
             .child(h_flex().size_full().when(!vertical, |d| d.px(px(plan::SIDE_PAD * k))).when(vertical, |d| d.flex_col().py(px(plan::SIDE_PAD * k))).items_center().child(logo).children(search).children(weather).children(launchers))
     }
 }

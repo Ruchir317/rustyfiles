@@ -204,6 +204,13 @@ impl HideWorld for RealWorld {
         crate::dock::system::give_back_edge();
     }
 
+    fn any_fullscreen(&mut self) -> bool {
+        self.monitors().into_iter().any(|m| {
+            let [l, t, r, b] = m.rect;
+            crate::dock::fullscreen::on_monitor(Rect::new(l, t, r, b))
+        })
+    }
+
     fn monitors(&mut self) -> Vec<MonitorGeom> {
         let mut v: Vec<MonitorGeom> = Vec::new();
         // SAFETY: `v` outlives the call. The thread is per-monitor DPI aware (see `run_thread`), so rectangles are physical pixels.
@@ -222,10 +229,6 @@ impl HideWorld for RealWorld {
         // (the thread is per-monitor DPI aware, see `run_thread`: the rectangles are physical pixels)
         crate::workfit::maximized_windows(from, to);
         Ok(())
-    }
-
-    fn repair_maximized(&mut self, work: [i32; 4]) {
-        crate::workfit::repair_maximized(work);
     }
 
     fn load_state(&mut self) -> ShellStateFile {

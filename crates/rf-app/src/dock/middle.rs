@@ -156,8 +156,8 @@ pub struct MiddleIsland {
     /// Counts the showings of a level: the timer that ends one ends only its own.
     vol_serial: u64,
     rest_items: Vec<(f32, f32)>,
-    /// What the minimize targets were last told for: the glass's place, the unit and whether the dock is compact.
-    min_told: Option<(i32, i32, i32, u32, bool)>,
+    /// What the minimize targets were last told for (see `tell_min_targets`): the glass's place and the unit; `None` asks for a telling.
+    min_told: Option<(i32, i32, i32, u32)>,
     /// The glass and the icons' boxes as they were drawn last (dock units, the window's coordinates): what a right click is told
     /// "empty glass" or "an icon" by.
     last_glass: [f32; 4],
@@ -654,31 +654,18 @@ impl MiddleIsland {
     /// Tells the shell hook where each window of this island's apps goes when it is minimized: its app's icon at rest, on the screen
     /// (`rf_win::shellhost::shellhook::set_min_targets`: with no Explorer, Windows asks the shell for that place and animates the
     /// window to it). Called on every frame, it does work only when the windows, the layout at rest or the glass's place changed.
-    fn tell_min_targets(&mut self, rest_width: f32, sq: &rf_win::dock::thin::Squeeze, cx: &App) {
-        // Update the shell at the endpoints, not on every animation frame.
-        if sq.grow > 0.0 && !sq.is_full() && self.min_told.is_some() {
-            return;
-        }
+    fn tell_min_targets(&mut self, cx: &App) {
         let Some(mut glass) = host::visible_glass_rect_on(self.mon, Kind::Middle, cx) else { return };
         let edge = host::dock_edge(cx);
         glass = rf_win::dock::layout::edge_axes(glass, edge);
         let unit = host::env_on(self.mon, cx).unit();
-        let thin = sq.grow == 0.0;
-        let now = (glass.left, glass.top, glass.bottom, unit.to_bits(), thin);
+        let now = (glass.left, glass.top, glass.bottom, unit.to_bits());
         if self.min_told == Some(now) {
             return;
         }
         self.min_told = Some(now);
-        let compact;
-        let spans = if thin {
-            compact = sq.compact_frame(&Frame::at_rest(&self.rest_items, rest_width), &self.slots);
-            glass.top = glass.bottom - rf_win::dock::layout::px(rf_win::dock::thin::THIN_HEIGHT, unit);
-            &compact.spans
-        } else {
-            &self.rest_items
-        };
         let mut targets = Vec::new();
-        for (item, &(x, w)) in self.items.iter().zip(spans) {
+        for (item, &(x, w)) in self.items.iter().zip(&self.rest_items) {
             let DockItem::App(a) = item else { continue };
             let (left, right) = min_target_span(glass.left, x, w, unit);
             let r = rf_win::dock::layout::edge_axes(rf_win::dock::layout::Rect::new(left, glass.top, right, glass.bottom), edge);
@@ -792,11 +779,32 @@ impl MiddleIsland {
         app_menu::open(app_menu::MenuRequest { app: app.clone(), icon: self.icon_for(ix, 18.0, cx), anchor_x, glass: self.glass.clone() }, cx);
     }
 
-    /// A right click anywhere in the dock's window at `at` (logical px of the window): on the empty glass - not on an icon, whose own
-    /// click is the app menu - the dock's menu (`island_menu`: Task Manager, the dock's quick switches).
-    fn row_right_click(&mut self, at: Point<Pixels>, cx: &mut Context<Self>) {
+    /// A right click anywhere in the dock's window at `at` (logical px of the window): on the empty glass - or anywhere on the island
+    /// with Shift held - opens the dock's menu (`island_menu`: Task Manager, the dock's quick switches). Without Shift, a click on an
+    /// icon (or its running mark) opens that app's menu.
+    fn row_right_click(&mut self, at: Point<Pixels>, shift: bool, cx: &mut Context<Self>) {
         let at = if host::vertical(cx) { point(at.y, at.x) } else { at };
         if self.right.row_up() || self.drag.is_some() {
+            return;
+        }
+        let open_glass = |me: &Self, cx: &mut App| {
+            let Some((x, y)) = rf_win::dock::panel::cursor() else { return };
+            let x = if host::vertical(cx) { y } else { x };
+            super::island_menu::open(
+                super::island_menu::MenuRequest {
+                    kind: host::Kind::Middle,
+                    spot: super::island_menu::Spot::Glass,
+                    mon: me.mon,
+                    offered: Vec::new(),
+                    tray: false,
+                    anchor_x: x as f32,
+                    glass: me.glass.clone(),
+                },
+                cx,
+            );
+        };
+        if shift {
+            open_glass(self, cx);
             return;
         }
         let k = host::size_on(self.mon, cx);
@@ -806,20 +814,7 @@ impl MiddleIsland {
         if let Some(ix) = super::empty::mark_owner(&self.last_icons, point) {
             self.right_click(ix, cx);
         } else if super::empty::middle_is_empty(self.last_glass, &self.last_icons, point) {
-            let Some((x, y)) = rf_win::dock::panel::cursor() else { return };
-            let x = if host::vertical(cx) { y } else { x };
-            super::island_menu::open(
-                super::island_menu::MenuRequest {
-                    kind: host::Kind::Middle,
-                    spot: super::island_menu::Spot::Glass,
-                    mon: self.mon,
-                    offered: Vec::new(),
-                    tray: false,
-                    anchor_x: x as f32,
-                    glass: self.glass.clone(),
-                },
-                cx,
-            );
+            open_glass(self, cx);
         }
     }
 
@@ -1264,8 +1259,6 @@ impl Render for MiddleIsland {
         let real = vw - ml - mr;
         let rest_width = if real > 0.0 { real.min(self.width()) } else { self.width() };
         let rest = plan::rest_layout(&self.slots, rest_width);
-        let thin_width = rest_width - rf_win::dock::thin::Squeeze::at(0.0).removed_width(&self.slots, &rest);
-        super::thin::set_entry_width(mon, thin_width * env.unit(), cx);
         // (a pressed button holds the sizes it went down with)
         let (pointer, height) = match self.frozen {
             Some((x, h)) => (Some(x), h),
@@ -1276,7 +1269,6 @@ impl Render for MiddleIsland {
         let height = sq.bell(height);
         let frame = match pointer {
             Some(x) if height > 0.0 && strength != magnify::Strength::Off => {
-                let x = sq.rest_pointer_x(x, rest_width, &self.slots, &rest);
                 magnify::frame(&self.slots, &rest, rest_width, x, height, strength, rest_width + 2.0 * inset.growth)
             }
             _ => Frame::at_rest(&rest, rest_width),
@@ -1289,7 +1281,7 @@ impl Render for MiddleIsland {
             self.min_told = None;
         }
         self.rest_items.clone_from(&rest);
-        self.tell_min_targets(rest_width, &sq, cx);
+        self.tell_min_targets(cx);
         // (what a drag measures the pointer against)
         self.last_slots.clone_from(&pic.items);
         // what a right click is judged by: the glass and the icons as they are drawn in this frame
@@ -1482,7 +1474,7 @@ impl Render for MiddleIsland {
                         // the app's name under it, at the icon's resting size (the name does not grow with the icon)
                         .when(labels && !held, |d| {
                             // (as wide as an icon and a little of the gap: two names never touch)
-                            let lw = rest[ix].1 * sq.icon + 2.0;
+                            let lw = ICON_REST + 2.0;
                             d.child(
                                 div()
                                     .absolute()
@@ -1529,7 +1521,13 @@ impl Render for MiddleIsland {
                         }))
                         .on_drop(cx.listener(move |me, paths: &ExternalPaths, _, cx| me.files_dropped(ix, paths.paths().to_vec(), cx)))
                         .on_hover(cx.listener(move |me, on: &bool, _, cx| me.item_hover(ix, *on, cx)))
-                        .on_mouse_up(MouseButton::Right, cx.listener(move |me, _, _, cx| me.right_click(ix, cx)))
+                        .on_mouse_up(MouseButton::Right, cx.listener(move |me, ev: &MouseUpEvent, _, cx| {
+                            // Shift+Right-click bubbles up to `row_right_click` to open the dock's own menu.
+                            if ev.modifiers.shift {
+                                return;
+                            }
+                            me.right_click(ix, cx);
+                        }))
                         .on_mouse_up(MouseButton::Middle, cx.listener(move |me, _, _, _| me.middle_click(ix)))
                         .on_scroll(cx.listener(move |me, ev: &ScrollEvent, _, cx| me.item_scrolled(ix, ev, cx)))
                         .into_any_element()
@@ -1585,7 +1583,7 @@ impl Render for MiddleIsland {
                         me.pointer_moved((f32::from(p) - host::insets_on(mon, Kind::Middle, cx).margins[margin]) / k, strength, ev.pressed_button.is_some(), cx)
                     }))
                     .on_mouse_down(MouseButton::Right, cx.listener(|me, _, _, cx| me.right_down(cx)))
-                    .on_mouse_up(MouseButton::Right, cx.listener(|me, ev: &MouseUpEvent, _, cx| me.row_right_click(ev.position, cx)))
+                    .on_mouse_up(MouseButton::Right, cx.listener(|me, ev: &MouseUpEvent, _, cx| me.row_right_click(ev.position, ev.modifiers.shift, cx)))
                     .on_mouse_down(MouseButton::Left, cx.listener(|me, _, _, _| me.pressed()))
                     .on_mouse_up(MouseButton::Left, cx.listener(|me, ev: &MouseUpEvent, _, cx| me.released_at(ev.position, cx)))
                     .on_mouse_up_out(MouseButton::Left, cx.listener(|me, ev: &MouseUpEvent, _, cx| me.released_at(ev.position, cx)))

@@ -75,6 +75,8 @@ pub trait HideWorld {
     fn wait_hidden(&mut self, targets: &[Target]) -> Vec<Target>;
     /// The monitors, with the work area each has NOW. `primary` marks the one the dock sits on.
     fn monitors(&mut self) -> Vec<MonitorGeom>;
+    /// Explorer may park taskbars on other monitors while any display is in full screen.
+    fn any_fullscreen(&mut self) -> bool { false }
     /// Sets the session's work area for the monitor that holds `rect` (never stored: no profile update).
     fn set_work_area(&mut self, rect: [i32; 4]) -> Result<(), String>;
     /// Holds the work area of a monitor whose edge is ours while Explorer's taskbar is hidden: from `from` (what it has now) to `to`.
@@ -85,8 +87,6 @@ pub trait HideWorld {
         let _ = from;
         self.set_work_area(to)
     }
-    /// Refit ordinary maximized windows that opened at full monitor size after a quiet work-area change.
-    fn repair_maximized(&mut self, _work: [i32; 4]) {}
     /// The dock takes the bottom edge: its placement is told that its band is `edge` (the bottom strip of the primary monitor; empty
     /// when the dock reserves nothing) and its own desktop-toolbar registration with Explorer is given back and stays given back.
     /// Does not wait: [`HideWorld::dock_edge_ready`] says when the registration is gone. Telling it again only updates the strip.
@@ -150,7 +150,6 @@ pub struct Controller {
     guard_fault: Option<Refusal>,
     guard_confirmed_ms: u64,
     throttle: Throttle,
-    recovery_throttle: Throttle,
     /// The work area this controller last set for each monitor it changed (monitor id, rectangle): a work area that is one of them
     /// is ours (`tbwork::plan_edge_held`). Forgotten when the edge is given back and when the user's rectangles are put back.
     held: Vec<(String, [i32; 4])>,
@@ -195,9 +194,8 @@ impl Controller {
             next_guard_try_ms: 0,
             guard_fault: None,
             guard_confirmed_ms: 0,
-            // Explorer may recompute the work area whenever it likes: give it back at most 4 times a minute.
-            throttle: Throttle::new(4, 60_000),
-            recovery_throttle: Throttle::new(1, 2_000),
+            // Explorer may recompute the work area whenever it likes: give it back at most once a minute.
+            throttle: Throttle::new(1, 60_000),
             held: Vec::new(),
             throttle_said: false,
             band_owed: false,
@@ -257,6 +255,7 @@ impl Controller {
         self.position = position;
         self.band_px = band_px;
         self.band_known = true;
+        self.band_owed = true;
         self
     }
 
@@ -365,7 +364,6 @@ impl Controller {
     /// not refused for the ones before it (a monitor switched off and on would otherwise wait up to a minute for the strip).
     pub fn screens_changed(&mut self, w: &mut dyn HideWorld) {
         self.throttle.reset();
-        self.recovery_throttle.reset();
         self.displays_changed(w);
     }
 
@@ -375,7 +373,7 @@ impl Controller {
     }
 
     /// The work area was changed by someone (Explorer recomputes it when a toolbar changes): while the edge is ours it is set again,
-    /// a few times a minute at most.
+    /// once a minute at most.
     pub fn work_area_changed(&mut self, w: &mut dyn HideWorld) {
         if self.want && !self.hidden.is_empty() {
             self.drive_edge(w);
@@ -446,6 +444,13 @@ impl Controller {
             if now.saturating_sub(self.guard_confirmed_ms) >= GUARD_STABLE_MS {
                 self.guard_failures = 0;
             }
+        }
+        // Do not re-hide or take work areas while Explorer is handling full screen on ANY monitor.
+        if w.any_fullscreen() {
+            if matches!(self.edge, Edge::Releasing { .. }) {
+                self.edge = Edge::Releasing { since_ms: w.now_ms() };
+            }
+            return;
         }
         // 2. Is there an Explorer taskbar at all? (Nothing is started for a session where there is none.)
         if !w.explorer_owns_shell() {
@@ -606,6 +611,13 @@ impl Controller {
             return;
         }
         let now = w.now_ms();
+        if w.any_fullscreen() {
+            // Do not let the dock-release timeout run while we deliberately wait.
+            if matches!(self.edge, Edge::Releasing { .. }) {
+                self.edge = Edge::Releasing { since_ms: now };
+            }
+            return;
+        }
         match self.edge {
             Edge::Free => {
                 // the dock has not said what its band is: wait for its word (`set_band` drives the edge when it comes)
@@ -734,12 +746,10 @@ impl Controller {
     }
 
     fn set_changes(&mut self, w: &mut dyn HideWorld, now: u64, plan: &tbwork::EdgePlan) {
-        for m in &plan.monitors {
-            if m.verdict == tbwork::Verdict::AsWanted && m.target != m.rect {
-                w.repair_maximized(m.target);
-            }
+        if w.any_fullscreen() {
+            return;
         }
-        let mut changes = plan.changes();
+        let changes = plan.changes();
         if changes.is_empty() {
             self.band_owed = false;
             return;
@@ -752,20 +762,15 @@ impl Controller {
         // Explorer may recompute the work area whenever it likes; answering every time could fight it for ever. (The dock's own change
         // of its band is not Explorer's doing: the thin dock changes it as windows are maximised and restored, never faster than
         // every two seconds, and the work area must be the one the dock stands under at every one of them.)
-        if !std::mem::take(&mut self.band_owed) && !self.throttle.allow(now) {
-            // A completely lost band that was already ours leaves maximized apps under the dock.
-            // Recover that known reservation promptly, while still limiting repeated writes.
-            changes.retain(|c| {
-                plan.monitors.iter().any(|m| m.id == c.id && m.rect == c.from && c.to != m.rect)
-                    && self.held.iter().any(|(id, rect)| id == &c.id && *rect == c.to)
-            });
-            if changes.is_empty() || !self.recovery_throttle.allow(now) {
-                if !self.throttle_said {
-                    self.throttle_said = true;
-                    w.warn("taskbar: the work area was set too often lately; left alone");
-                }
-                return;
+        let band_changed = std::mem::take(&mut self.band_owed);
+        // A changing dock band is exempt only when Explorer has not also reset a previously held work area.
+        let explorer_reset = changes.iter().any(|c| self.held.iter().any(|(id, rect)| *id == c.id && *rect != c.from));
+        if !(band_changed && !explorer_reset) && !self.throttle.allow(now) {
+            if !self.throttle_said {
+                self.throttle_said = true;
+                w.warn("taskbar: the work area was set too often lately; left alone");
             }
+            return;
         }
         self.throttle_said = false;
         for c in &changes {

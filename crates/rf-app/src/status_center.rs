@@ -946,11 +946,7 @@ static ARRIVING_NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU6
 /// Holds a destination in [`ARRIVING`] for as long as its transfer runs.
 struct Arriving(u64);
 impl Arriving {
-    fn begin(dest: &std::path::Path) -> Self {
-        Self::bringing(dest, &[])
-    }
-
-    /// [`Arriving::begin`] for a transfer of `sources`: the items named as they are arrive in `dest`.
+    /// Holds `dest` for a transfer of `sources`: the items named as they are arrive in `dest`.
     fn bringing(dest: &std::path::Path, sources: &[std::path::PathBuf]) -> Self {
         let id = ARRIVING_NEXT.fetch_add(1, Ordering::Relaxed);
         let names = sources.iter().filter_map(|s| s.file_name().map(|n| n.to_string_lossy().into_owned())).collect();
@@ -1341,8 +1337,7 @@ pub fn extract_pick(cx: &mut App, archives: Vec<std::path::PathBuf>) {
 fn ask_then_extract(cx: &mut App, mut rest: Vec<std::path::PathBuf>, to: ExtractTo) {
     let Some(archive) = rest.pop() else { return };
     // The question goes to a main window. The window in front can be the right-click menu's own, which is closing: the prompt was
-    // drawn there and went with it, so no password was asked and nothing was extracted (Discord, 2026-12-02: "When a ZIP archive is
-    // password-protected, extraction just never happens").
+    // drawn there and went with it, so no password was asked and nothing was extracted.
     let main = crate::workspace::main_windows(cx);
     let front = cx.active_window().filter(|a| main.iter().any(|m| m.window_id() == a.window_id())).or_else(|| main.first().copied());
     if let Some(w) = front {
@@ -1974,7 +1969,7 @@ mod tests {
         let old = dir.join("old.txt");
         std::fs::write(&old, b"x").unwrap();
         std::thread::sleep(Duration::from_millis(1500));
-        let job = super::Arriving::begin(&dir);
+        let job = super::Arriving::bringing(&dir, &[]);
         let new = dir.join("x - Copy");
         std::fs::create_dir(&new).unwrap();
         assert!(super::still_arriving(&new), "made by the running copy");
@@ -2464,7 +2459,7 @@ fn panel(ops: &Entity<Ops>, p: &Palette, cx: &App) -> Div {
 fn update_row(p: &Palette) -> Option<AnyElement> {
     use crate::installer::State;
     let (title, detail, pct, ready) = match crate::installer::state() {
-        State::Downloading(v, pct) => (t!("rustyfiles {v} indiriliyor").replace("{v}", &v), format!("%{pct}"), Some(pct), false),
+        State::Downloading(v, pct) => (t!("rustyfiles {v} indiriliyor").replace("{v}", &v), crate::i18n::pct(pct as f32), Some(pct), false),
         State::Ready(v) => (t!("rustyfiles {v} hazır").replace("{v}", &v), t!("Yeniden başlatınca kurulur").to_string(), None, true),
         _ => return None,
     };

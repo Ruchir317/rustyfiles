@@ -181,8 +181,8 @@ pub(crate) fn entries() -> Vec<Entry> {
             General,
             dock,
             L::PanelRight,
-            t!("Dock sag kenarda"),
-            Some(t!("Dock'u ekranin sag kenarina tasi. Kapaliyken alt kenarda kalir.")),
+            t!("Dock sağ kenarda"),
+            Some(t!("Dock'u ekranın sağ kenarına taşı. Kapalıyken alt kenarda kalır.")),
             Control::Switch(|s| s.dock_position == crate::settings::DockPosition::Right, |s, v| s.dock_position = if v { crate::settings::DockPosition::Right } else { crate::settings::DockPosition::Bottom }),
         ),
         e(
@@ -272,7 +272,7 @@ pub(crate) fn entries() -> Vec<Entry> {
             dock,
             L::LayoutGrid,
             t!("Sıkışık tepsi"),
-            Some(t!("Sağ adadaki tepsi simgeleri birbirine daha yakın durur; aynı yere daha çok simge sığar.")),
+            Some(t!("Sağ adadaki tepsi simgeleri birbirine daha yakın durur; aynı yere daha çok simge sığar. Yalnızca adada gösterilen program simgelerine uygulanır: ^ panelindekilere ve Windows'un kendi göstergelerine (ağ, ses, güvenlik) uygulanmaz.")),
             Control::Switch(|s| s.dock_tray_compact, |s, v| s.dock_tray_compact = v),
         ),
         e(
@@ -302,7 +302,7 @@ pub(crate) fn entries() -> Vec<Entry> {
             dock,
             L::Rows2,
             t!("Tepsi iki satırda"),
-            Some(t!("Sağ adadaki tepsi simgeleri olağan boylarında, iki satır halinde dizilir; aynı genişliğe iki kat simge sığar.")),
+            Some(t!("Sağ adadaki tepsi simgeleri olağan boylarında, iki satır halinde dizilir; aynı genişliğe iki kat simge sığar. Yalnızca adada gösterilen program simgelerine uygulanır: ^ panelindekilere ve Windows'un kendi göstergelerine (ağ, ses, güvenlik) uygulanmaz.")),
             Control::Switch(|s| s.dock_tray_two_rows, |s, v| s.dock_tray_two_rows = v),
         ),
         e(

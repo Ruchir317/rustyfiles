@@ -138,6 +138,9 @@ pub struct Workspace {
     editing_address: bool,
     /// The Omnibar is in search mode (Ctrl+F / its search button) instead of showing the path.
     search_mode: bool,
+    /// The search runs over every indexed drive (issue 736) instead of the tab's folder: the
+    /// scope the Omnibar's globe button picks, taken up again from an active search's root.
+    search_everywhere: bool,
     /// (dark, system appearance) last pushed to the window frame (see render).
     frame_dark: Option<(bool, WindowAppearance)>,
     /// Background material last applied to the window.
@@ -1097,6 +1100,7 @@ impl Workspace {
             address,
             editing_address: false,
             search_mode: false,
+            search_everywhere: false,
             frame_dark: None,
             applied_backdrop: None,
             backdrop_pref_seen: None,
@@ -2545,9 +2549,14 @@ impl Workspace {
     /// Searches the active tab's folder and its subfolders for `q`, and remembers the search.
     fn run_search(&mut self, q: String, window: &mut Window, cx: &mut Context<Self>) {
         // (a page that is no folder, Home: every indexed drive, the empty root; it searched nothing at all before, issue 377)
-        let root = match self.active_tab().read(cx).location() {
-            Location::Search { root, .. } => root.clone(),
-            l => l.path().map(Path::to_path_buf).unwrap_or_default(),
+        // the globe button (or an everywhere-search being edited) widens the scope to every indexed drive, issue 736
+        let root = if self.search_everywhere {
+            PathBuf::new()
+        } else {
+            match self.active_tab().read(cx).location() {
+                Location::Search { root, .. } => root.clone(),
+                l => l.path().map(Path::to_path_buf).unwrap_or_default(),
+            }
         };
         if q.is_empty() {
             return;
@@ -3206,6 +3215,40 @@ impl Workspace {
         );
     }
 
+    /// Right-click on HyperDownload's sidebar row (it is a page of the add-on, not a folder): pin it to the top, or put it back.
+    fn hd_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        use crate::fluent_menu::{Item, Menu, MenuIcon};
+        let top = cx.global::<crate::settings::Settings>().hd_pinned_top;
+        let me = cx.entity().downgrade();
+        let items = vec![
+            Item::action(t!("Aç"), MenuIcon::Lucide(L::SquareArrowOutUpRight), {
+                let me = me.clone();
+                move |w: &mut Window, cx: &mut App| {
+                    let _ = me.update(cx, |ws, cx| ws.navigate(Location::Downloads, w, cx));
+                }
+            }),
+            Item::action(t!("Yeni sekmede aç"), MenuIcon::Lucide(L::SquarePlus), {
+                let me = me.clone();
+                move |w: &mut Window, cx: &mut App| {
+                    let _ = me.update(cx, |ws, cx| {
+                        let keep = ws.active;
+                        ws.open_tab(Location::Downloads, w, cx);
+                        if !cx.global::<crate::settings::Settings>().focus_new_tab {
+                            ws.activate(keep, w, cx);
+                        }
+                    });
+                }
+            }),
+            Item::Separator,
+            if top {
+                Item::action(t!("Kenar çubuğundan kaldır"), MenuIcon::Lucide(L::PinOff), |_, cx: &mut App| crate::settings::update(cx, |s| s.hd_pinned_top = false))
+            } else {
+                Item::action(t!("Kenar çubuğuna sabitle"), MenuIcon::Lucide(L::Pin), |_, cx: &mut App| crate::settings::update(cx, |s| s.hd_pinned_top = true))
+            },
+        ];
+        crate::fluent_menu::show_context(Menu { quick: Vec::new(), items }, window.mouse_position(), window, cx);
+    }
+
     /// Right-click on a sidebar folder/drive: the Explorer menu (eject, properties, format…)
     /// plus open in new tab/window and pin/unpin.
     fn sidebar_menu(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
@@ -3326,6 +3369,12 @@ impl Workspace {
                     view.update(cx, |v, cx| v.flatten_folder(p, w, cx));
                 }),
             ));
+        }
+        // the folder tree's open folders, all closed at once (issue 790)
+        if let Some(tree) = self.side_tree.view().filter(|t| t.read(cx).any_open()) {
+            items.push(Item::action(t!("Tüm klasörleri daralt"), MenuIcon::Lucide(L::ChevronsDownUp), move |_, cx| {
+                tree.update(cx, |t, cx| t.collapse_all(cx));
+            }));
         }
         items.extend([
             // our Properties window (a drive gets its own page there)
@@ -3828,6 +3877,14 @@ impl Workspace {
             .children(suggestions)
             .children(chip)
             .child(div().w(px(1.)).h(px(18.)).mx_1().bg(p.divider))
+            // (issue 736: while searching, the globe widens the scope to every indexed drive —
+            // the scope a search on Home already has; the chip of a live everywhere-search is the same thing)
+            .when(searching, |d| {
+                d.child(mode_btn("omni-scope", L::Network, self.search_everywhere, "Her yerde ara", cx, |this, _, cx| {
+                    this.search_everywhere = !this.search_everywhere;
+                    cx.notify();
+                }))
+            })
             .child(mode_btn("omni-cmd", L::SquareChevronRight, self.palette.is_some(), "Komut paleti  (Ctrl+Shift+P)", cx, |this, window, cx| {
                 this.toggle_command_palette(window, cx)
             }))
@@ -3871,6 +3928,8 @@ impl Workspace {
     fn enter_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.search_mode = true;
         self.editing_address = false;
+        // an active search keeps its scope: a search that runs everywhere searches everywhere until it says otherwise
+        self.search_everywhere = matches!(self.active_tab().read(cx).location(), Location::Search { root, .. } if root.as_os_str().is_empty());
         self.clear_suggestions();
         self.search.update(cx, |s, cx| s.focus(window, cx));
         cx.notify();
@@ -4153,7 +4212,11 @@ impl Workspace {
                 // (off unless asked for: discussion 677) the archive submenus of the right-click menu, for the selection
                 "compress" => extra("compress").then(|| drop("cb-compress", L::Archive, None, "Sıkıştır", has_sel && in_folder, look("compress"), cx, |_, _| crate::ctx_menu::BarMenu::Compress).into_any_element()),
                 "extract" => extra("extract").then(|| drop("cb-extract", L::FolderOutput, None, "Çıkar", archives_sel, look("extract"), cx, |_, _| crate::ctx_menu::BarMenu::Extract).into_any_element()),
-                "more" => (on("more") && !crate::ctx_menu::more_is_empty(cx.global::<crate::settings::Settings>())).then(|| drop("cb-more", L::Ellipsis, None, "Diğer", in_folder, look("more"), cx, |_, _| crate::ctx_menu::BarMenu::More).into_any_element()),
+                "more" => (on("more") && {
+                    let (undo, redo) = crate::undo::next_labels();
+                    !crate::ctx_menu::more_all_disabled(cx.global::<crate::settings::Settings>(), undo.is_some(), redo.is_some(), has_sel)
+                })
+                .then(|| drop("cb-more", L::Ellipsis, None, "Diğer", in_folder, look("more"), cx, |_, _| crate::ctx_menu::BarMenu::More).into_any_element()),
                 // (in the Explorer look only: in the other one they stand in the right group)
                 "sort" => on("sort").then(|| drop("cb-sort", L::ArrowUpDown, sort_label, "Sırala ve gruplandır", in_folder, look("sort"), cx, |_, _| crate::ctx_menu::BarMenu::Sort).into_any_element()),
                 "view" => on("view").then(|| {
@@ -4368,8 +4431,11 @@ impl Workspace {
         let windows_theme = cx.global::<crate::settings::Settings>().windows_file_explorer_theme;
         let home_icon = div()
             .id("crumb-home")
+            // every part of the path is as tall as the row's text parts, so the whole of what lights up can be clicked
+            .h(px(CRUMB_H))
+            .flex()
+            .items_center()
             .px_1()
-            .py_0p5()
             .rounded(theme::RADIUS_SM)
             .hover(|s| s.bg(p.hover))
             .child(if windows_theme {
@@ -4385,8 +4451,10 @@ impl Workspace {
         let chevron = |id: (&'static str, usize), dir: Option<PathBuf>, p: &Palette, cx: &mut Context<Self>| {
             div()
                 .id(id)
+                .h(px(CRUMB_H))
+                .flex()
+                .items_center()
                 .px_0p5()
-                .py_1()
                 .rounded(theme::RADIUS_SM)
                 .hover(|s| s.bg(p.hover))
                 .child(Icon::new(L::ChevronRight).size(px(12.)).text_color(p.text_tertiary))
@@ -4406,8 +4474,10 @@ impl Workspace {
                     row = row.child(
                         div()
                             .id("crumb-ellipsis")
+                            .h(px(CRUMB_H))
+                            .flex()
+                            .items_center()
                             .px_1p5()
-                            .py_0p5()
                             .rounded(theme::RADIUS_SM)
                             .text_color(p.text_secondary)
                             .hover(|s| s.bg(p.hover).text_color(p.text))
@@ -4425,8 +4495,10 @@ impl Workspace {
             row = row.child(
                 div()
                     .id(("crumb", i))
+                    .h(px(CRUMB_H))
+                    .flex()
+                    .items_center()
                     .px_1p5()
-                    .py_0p5()
                     .rounded(theme::RADIUS_SM)
                     .whitespace_nowrap()
                     .when(last, |d| d.font_weight(FontWeight::MEDIUM))
@@ -4776,6 +4848,15 @@ impl Workspace {
                     }),
                 )
             })
+            .when(matches!(target3, Location::Downloads), |d| {
+                d.on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(|this, _: &MouseDownEvent, window, cx| {
+                        cx.stop_propagation();
+                        this.hd_menu(window, cx);
+                    }),
+                )
+            })
             .on_mouse_down(
                 MouseButton::Middle,
                 cx.listener(move |this, _: &MouseDownEvent, window, cx| {
@@ -4991,6 +5072,7 @@ impl Workspace {
                 })),
         );
         let accent = p.accent;
+        let hd_top = self.hd_installed && cx.global::<crate::settings::Settings>().hd_pinned_top;
         // the open folder is already a selected row of the sidebar (a pinned folder or a drive): the tree draws no second selection
         let mut shown_elsewhere = pinned.iter().any(|f| cur == Location::Path(f.path.clone()));
         let labels = {
@@ -5020,6 +5102,22 @@ impl Workspace {
                     .on_drop(cx.listener(|this, d: &bookmarks_bar::BookmarkDrag, _, cx| this.pin_bookmark(d, cx)))
                     .child(item),
             );
+        }
+        // HyperDownload, when the user pinned it: right under the pinned folders
+        if hd_top {
+            head = head.child(self.sidebar_item(
+                "sb-downloads".into(),
+                L::ArrowDownToLine,
+                crate::downloads_view::ember(),
+                "HyperDownload".into(),
+                Location::Downloads,
+                cur == Location::Downloads,
+                false,
+                None,
+                p,
+                cx,
+                &["folder-downloads", "user-downloads"],
+            ));
         }
         // (the narrow rail has no header to say it in: there the row stays)
         if ext_drag && rail {
@@ -5236,7 +5334,7 @@ impl Workspace {
         }
         col = col.child(div().h_2().when(explorer_look, |d| d.flex_shrink_0()));
         // HyperDownload's page, when the add-on is installed (above the Recycle Bin)
-        if self.hd_installed {
+        if self.hd_installed && !hd_top {
             col = col.child(self.sidebar_item(
                 "sb-downloads".into(),
                 L::ArrowDownToLine,
@@ -5794,6 +5892,10 @@ pub fn open_in_ide(dir: PathBuf, ide: String) {
         }
     });
 }
+
+/// The height of every part of the address bar's path (the home button, the chevrons, the folders): one height, so each is clickable over
+/// all it lights up (issue 835: the home button and the chevrons were shorter than the folders).
+const CRUMB_H: f32 = 24.0;
 
 pub(crate) fn drop_files(paths: &ExternalPaths, dest: PathBuf, cx: &mut App) {
     drop_files_then(paths, dest, cx, |_| {});
@@ -7021,6 +7123,12 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &SortTypeZToA, _, cx| this.with_tab(cx, |v, cx| v.sort_fixed(rf_core::SortKey::Type, rf_core::SortDir::Desc, cx))))
             .on_action(cx.listener(|this, _: &SortSizeLargestFirst, _, cx| this.with_tab(cx, |v, cx| v.sort_fixed(rf_core::SortKey::Size, rf_core::SortDir::Desc, cx))))
             .on_action(cx.listener(|this, _: &SortSizeSmallestFirst, _, cx| this.with_tab(cx, |v, cx| v.sort_fixed(rf_core::SortKey::Size, rf_core::SortDir::Asc, cx))))
+            .on_action(cx.listener(|this, _: &ToggleFilter, window, cx| {
+                // (as the toolbar's button: only where there is a folder to filter, or to close an open strip)
+                if this.filter_bar || this.active_tab().read(cx).location().path().is_some() {
+                    this.toggle_filter_bar(window, cx);
+                }
+            }))
             .on_action(cx.listener(|this, _: &FocusSearch, window, cx| {
                 this.enter_search(window, cx);
             }))

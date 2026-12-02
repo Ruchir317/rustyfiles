@@ -329,6 +329,89 @@ pub enum ClickPref {
     Always,
 }
 
+/// Settings › Files & folders › "Windows' icons while pictures load": which items show Windows' icon for their type (a folder's, a
+/// file type's, a custom one) until their own picture comes, and in the preview pane when they have none (issue 695).
+///
+/// Backwards-compatible with the original boolean setting: `false` loads as [`Self::Off`] and `true` loads as [`Self::All`], and those
+/// two save back as booleans so older builds keep reading the file unchanged.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PlaceholderIconsPref {
+    #[default]
+    Off,
+    Folders,
+    Files,
+    All,
+}
+
+impl PlaceholderIconsPref {
+    /// Whether an item (`is_dir`: folder vs file/image) uses Windows' icon while its own picture loads.
+    pub fn applies(self, is_dir: bool) -> bool {
+        match self {
+            Self::Off => false,
+            Self::Folders => is_dir,
+            Self::Files => !is_dir,
+            Self::All => true,
+        }
+    }
+
+    pub fn as_u8(self) -> u8 {
+        match self {
+            Self::Off => 0,
+            Self::Folders => 1,
+            Self::Files => 2,
+            Self::All => 3,
+        }
+    }
+
+    pub fn from_u8(v: u8) -> Self {
+        match v {
+            1 => Self::Folders,
+            2 => Self::Files,
+            3 => Self::All,
+            _ => Self::Off,
+        }
+    }
+}
+
+impl Serialize for PlaceholderIconsPref {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::Off => serializer.serialize_bool(false),
+            Self::Folders => serializer.serialize_str("folders"),
+            Self::Files => serializer.serialize_str("files"),
+            Self::All => serializer.serialize_bool(true),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for PlaceholderIconsPref {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Visitor;
+        impl serde::de::Visitor<'_> for Visitor {
+            type Value = PlaceholderIconsPref;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("a boolean or one of \"off\", \"folders\", \"files\", \"all\"")
+            }
+
+            fn visit_bool<E: serde::de::Error>(self, v: bool) -> Result<Self::Value, E> {
+                Ok(if v { PlaceholderIconsPref::All } else { PlaceholderIconsPref::Off })
+            }
+
+            fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<Self::Value, E> {
+                match v.trim().to_ascii_lowercase().as_str() {
+                    "off" | "none" | "never" | "false" => Ok(PlaceholderIconsPref::Off),
+                    "folders" | "folder" => Ok(PlaceholderIconsPref::Folders),
+                    "files" | "file" => Ok(PlaceholderIconsPref::Files),
+                    "all" | "both" | "always" | "true" => Ok(PlaceholderIconsPref::All),
+                    _ => Err(E::invalid_value(serde::de::Unexpected::Str(v), &self)),
+                }
+            }
+        }
+        deserializer.deserialize_any(Visitor)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum IdePref {
@@ -630,6 +713,9 @@ pub struct Settings {
     /// Sections of the Home page that are hidden: "quick", "drives", "devices", "tags",
     /// "network", "recent".
     pub home_hidden: Vec<String>,
+    /// The Home page's drives are three groups, as in This PC: local disks, removable drives (USB, discs) and network drives (off: one list).
+    /// A group can be hidden on its own with `home_hidden` ("drives_local", "drives_removable", "drives_network").
+    pub home_split_drives: bool,
     /// "Clear" on Home's recent items: only items used after this moment are listed (Windows'
     /// own list of recent items is left alone).
     pub recent_cleared_ms: i64,
@@ -886,9 +972,13 @@ pub struct Settings {
     /// Names starting with "." count as hidden when off.
     pub show_dot_files: bool,
     pub show_thumbnails: bool,
-    /// Until an item's own picture comes, and in the preview pane for what has none, Windows' icon for its type (a folder's, a file
-    /// type's, a custom one) instead of ours; while Windows' icon is on its way, nothing (issue 695).
-    pub windows_placeholder_icons: bool,
+    /// Until an item's own picture comes, Windows' icon for its type (a folder's, a file type's, a custom one) instead of ours;
+    /// while Windows' icon is on its way, nothing (issue 695).
+    pub windows_placeholder_icons: PlaceholderIconsPref,
+    /// Independent override for Windows' icons in the preview pane (items without a thumbnail). `None` follows
+    /// [`Self::windows_placeholder_icons`] so existing configurations keep their behaviour unchanged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub windows_preview_icons: Option<PlaceholderIconsPref>,
     /// The bookmarks bar under the address bar (`bookmarks`, issue 694).
     pub bookmarks_bar: bool,
     /// A bookmark dragged along the bar takes its new place while it is dragged, the others making room, as tabs do in a browser,
@@ -984,6 +1074,8 @@ pub struct Settings {
     /// The thumbnail cache's limit in MB (the cache is in memory); `None` = the default, 64 MB, and no key in the file.
     pub thumb_cache_mb: Option<u32>,
     pub show_libraries: bool,
+    /// HyperDownload's row stands with the pinned folders, at the top of the sidebar, instead of above the Recycle Bin.
+    pub hd_pinned_top: bool,
     /// Each drive in the sidebar says how much of it is used, in numbers ("238 GB / 500 GB"), under its bar. Issue 167.
     pub sidebar_drive_space: bool,
     /// A "Klasörler" section in the sidebar: the folder tree (drives and the profile folder as roots). Off by default.
@@ -1018,6 +1110,11 @@ pub struct Settings {
     pub index_excluded: Vec<String>,
     /// Hard drives (disks with a seek penalty) in the name index too: off by default, walking one is minutes of audible seeking.
     pub index_hard_drives: bool,
+    /// The drive letters the name index covers, when the user chose them one by one ("C", "Z:").
+    /// Empty: the automatic set — every local fixed NTFS/ReFS drive (plus hard drives per
+    /// [`Self::index_hard_drives`]); network drives are indexed only when picked here (issue 736:
+    /// a share is walked, and not everyone wants that traffic).
+    pub index_drives: Vec<String>,
 
     // ---- Developer tools
     pub ide_button: IdePref,
@@ -1211,6 +1308,9 @@ pub struct Settings {
     /// All four corners of every monitor, black behind them (`rf_core::desktop::corners` for the bottom pixel row). An experiment
     /// to go with the dock's round islands.
     pub desktop_corner_radius: u8,
+    /// A request, taken once: the next time rustyfiles' own desktop starts, it takes the icon positions of Windows' desktop again (as the
+    /// first start does) and clears this. Off by itself afterwards.
+    pub desktop_copy_windows: bool,
 
     // ---- Ferry (sending files to rustyfiles on the network's other devices; Settings -> "Ferry"; crates/rf-nearby and ferry.rs)
     /// Ferry runs in the main process (off by default: it listens on a network port, and Windows' firewall may ask about that).
@@ -1284,6 +1384,7 @@ impl Default for Settings {
             drive_places: Vec::new(),
             drive_place_icons: Vec::new(),
             home_hidden: Vec::new(),
+            home_split_drives: false,
             recent_cleared_ms: 0,
             search_history: Vec::new(),
             toolbar_hidden: Vec::new(),
@@ -1396,7 +1497,8 @@ impl Default for Settings {
             show_system_files: false,
             show_dot_files: true,
             show_thumbnails: true,
-            windows_placeholder_icons: false,
+            windows_placeholder_icons: PlaceholderIconsPref::Off,
+            windows_preview_icons: None,
             bookmarks_bar: false,
             bookmarks_live_drag: true,
             bookmarks_bar_tab_height: false,
@@ -1441,6 +1543,7 @@ impl Default for Settings {
             transfer_progress: TransferProgress::StatusBar,
             thumb_cache_mb: None,
             show_libraries: false,
+            hd_pinned_top: false,
             sidebar_drive_space: false,
             sidebar_tree: false,
             sidebar_tree_follow: true,
@@ -1456,6 +1559,7 @@ impl Default for Settings {
             name_index: true,
             index_excluded: Vec::new(),
             index_hard_drives: false,
+            index_drives: Vec::new(),
             ide_button: IdePref::GitRepos,
             ide_path: String::new(),
             terminal_path: String::new(),
@@ -1531,6 +1635,7 @@ impl Default for Settings {
             desktop_icon_control_panel: Default::default(),
             desktop_show_icons: Default::default(),
             desktop_corner_radius: 0,
+            desktop_copy_windows: false,
             ferry_enabled: false,
             ferry_visibility: FerryVisibility::Trusted,
             ferry_name: String::new(),
@@ -1558,7 +1663,7 @@ static ICON_PACK: std::sync::OnceLock<parking_lot::RwLock<String>> = std::sync::
 static HG_SURFACE: AtomicU8 = AtomicU8::new(HG_DEFAULT[4]);
 static SOLID: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static HOME_RECENT_OWN_MENU: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-static WINDOWS_PLACEHOLDER_ICONS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static WINDOWS_PLACEHOLDER_ICONS: AtomicU8 = AtomicU8::new(0);
 static SOLID_CLEARTYPE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static EXPLORER_METRICS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static COMPACT_MENUS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -1590,14 +1695,19 @@ pub fn home_recent_own_menu() -> bool {
 }
 
 /// Settings › "Windows' icons while pictures load", read where there is no `App` at hand.
-pub fn windows_placeholder_icons() -> bool {
-    WINDOWS_PLACEHOLDER_ICONS.load(Ordering::Relaxed)
+pub fn windows_placeholder_icons() -> PlaceholderIconsPref {
+    PlaceholderIconsPref::from_u8(WINDOWS_PLACEHOLDER_ICONS.load(Ordering::Relaxed))
 }
 
-/// The picture of an item whose own (Windows') icon has not come yet: ours, or with `windows_placeholder_icons` an empty box of its
-/// size, so that nothing of ours shows for a moment before Windows' icon.
-pub fn loading_icon(icon: gpui_kit::assets::IconName, size: Pixels, color: Hsla) -> AnyElement {
-    if windows_placeholder_icons() {
+/// Whether Windows' placeholder icons are enabled for an item of this kind (`is_dir`: folder vs file/image).
+pub fn windows_placeholder_icons_for(is_dir: bool) -> bool {
+    windows_placeholder_icons().applies(is_dir)
+}
+
+/// The picture of an item whose own (Windows') icon has not come yet: ours, or when `windows_placeholder_icons` applies to this item
+/// kind an empty box of its size, so that nothing of ours shows for a moment before Windows' icon.
+pub fn loading_icon(icon: gpui_kit::assets::IconName, size: Pixels, color: Hsla, is_dir: bool) -> AnyElement {
+    if windows_placeholder_icons_for(is_dir) {
         div().size(size).flex_shrink_0().into_any_element()
     } else {
         gpui_kit::component::Icon::new(icon).size(size).flex_shrink_0().text_color(color).into_any_element()
@@ -1915,6 +2025,11 @@ impl Settings {
         [self.hg_frost, self.hg_tint, self.hg_refraction, self.hg_saturation, self.hg_surface] = HG_DEFAULT;
     }
 
+    /// Which items use Windows' icons in the preview pane: the independent override when set, otherwise [`Self::windows_placeholder_icons`].
+    pub fn effective_windows_preview_icons(&self) -> PlaceholderIconsPref {
+        self.windows_preview_icons.unwrap_or(self.windows_placeholder_icons)
+    }
+
     /// For "Import settings".
     pub fn parse_lenient_pub(text: &str) -> Result<Settings, toml::de::Error> {
         Self::parse_lenient(text)
@@ -1923,7 +2038,7 @@ impl Settings {
     pub(crate) fn apply_side_effects(&self) {
         rf_win::dock::layout::set_radius(self.dock_corner_radius as f32);
         rf_win::dock::preview::set_size(self.dock_preview_size.max(1) as f32 / 100.0);
-        sync_name_index(self.name_index, &self.index_excluded, self.index_hard_drives);
+        sync_name_index(self.name_index, &self.index_excluded, self.index_hard_drives, &self.index_drives);
         crate::i18n::set(self.language);
         crate::aliases::set(self.folder_aliases.clone());
         rf_win::openrules::set(self.open_rules.clone());
@@ -1948,7 +2063,7 @@ impl Settings {
         rf_core::format::set_binary_prefixes(self.binary_prefixes);
         SOLID.store(self.backdrop == BackdropPref::Solid, Ordering::Relaxed);
         HOME_RECENT_OWN_MENU.store(self.menu.home_recent_own_menu, Ordering::Relaxed);
-        WINDOWS_PLACEHOLDER_ICONS.store(self.windows_placeholder_icons, Ordering::Relaxed);
+        WINDOWS_PLACEHOLDER_ICONS.store(self.windows_placeholder_icons.as_u8(), Ordering::Relaxed);
         SOLID_CLEARTYPE.store(self.solid_cleartype, Ordering::Relaxed);
         EXPLORER_METRICS.store(self.windows_file_explorer_theme && self.explorer_metrics, Ordering::Relaxed);
         COMPACT_MENUS.store(self.windows_file_explorer_theme && self.compact_menus, Ordering::Relaxed);
@@ -2444,11 +2559,57 @@ theme = \"dark\"
         assert!(s.show_hidden);
         assert_eq!(s.theme, super::ThemePref::Dark);
     }
+
+    #[test]
+    fn placeholder_icons_applies_by_item_kind() {
+        use super::PlaceholderIconsPref as P;
+        assert!(!P::Off.applies(true) && !P::Off.applies(false));
+        assert!(P::Folders.applies(true) && !P::Folders.applies(false));
+        assert!(!P::Files.applies(true) && P::Files.applies(false));
+        assert!(P::All.applies(true) && P::All.applies(false));
+        for pref in [P::Off, P::Folders, P::Files, P::All] {
+            assert_eq!(P::from_u8(pref.as_u8()), pref);
+        }
+        assert_eq!(P::from_u8(99), P::Off);
+    }
+
+    #[test]
+    fn placeholder_icons_round_trip_and_legacy_booleans() {
+        use super::PlaceholderIconsPref as P;
+        // legacy booleans still load and save as booleans
+        assert_eq!(Settings::parse_lenient("windows_placeholder_icons = false\n").unwrap().windows_placeholder_icons, P::Off);
+        assert_eq!(Settings::parse_lenient("windows_placeholder_icons = true\n").unwrap().windows_placeholder_icons, P::All);
+        assert!(toml::to_string_pretty(&Settings { windows_placeholder_icons: P::Off, ..Default::default() }).unwrap().contains("windows_placeholder_icons = false"));
+        assert!(toml::to_string_pretty(&Settings { windows_placeholder_icons: P::All, ..Default::default() }).unwrap().contains("windows_placeholder_icons = true"));
+        // string modes round-trip cleanly
+        for (pref, expected) in [(P::Folders, "windows_placeholder_icons = \"folders\""), (P::Files, "windows_placeholder_icons = \"files\"")] {
+            let text = toml::to_string_pretty(&Settings { windows_placeholder_icons: pref, ..Default::default() }).unwrap();
+            assert!(text.contains(expected), "{text}");
+            assert_eq!(Settings::parse_lenient(&text).unwrap().windows_placeholder_icons, pref);
+        }
+        assert_eq!(Settings::parse_lenient("windows_placeholder_icons = \"off\"\n").unwrap().windows_placeholder_icons, P::Off);
+        assert_eq!(Settings::parse_lenient("windows_placeholder_icons = \"all\"\n").unwrap().windows_placeholder_icons, P::All);
+        // unknown value falls back to Off without losing neighbouring fields
+        let bad = Settings::parse_lenient("windows_placeholder_icons = \"bogus\"\nshow_hidden = true\n").unwrap();
+        assert_eq!(bad.windows_placeholder_icons, P::Off);
+        assert!(bad.show_hidden);
+        // preview pane override defaults to following windows_placeholder_icons and leaves no key until set
+        let legacy_on = Settings::parse_lenient("windows_placeholder_icons = true\n").unwrap();
+        assert_eq!(legacy_on.windows_preview_icons, None);
+        assert_eq!(legacy_on.effective_windows_preview_icons(), P::All);
+        assert!(!toml::to_string_pretty(&legacy_on).unwrap().contains("windows_preview_icons"));
+        let split = Settings { windows_placeholder_icons: P::Folders, windows_preview_icons: Some(P::Off), ..Default::default() };
+        assert_eq!(split.effective_windows_preview_icons(), P::Off);
+        let split_text = toml::to_string_pretty(&split).unwrap();
+        assert!(split_text.contains("windows_preview_icons = false"), "{split_text}");
+        let split_back = Settings::parse_lenient(&split_text).unwrap();
+        assert_eq!((split_back.windows_placeholder_icons, split_back.windows_preview_icons), (P::Folders, Some(P::Off)));
+    }
 }
 
 /// Starts or stops the name index when the setting changes. The first start waits a few seconds
 /// so it never competes with opening the window.
-fn sync_name_index(on: bool, excluded: &[String], hard_drives: bool) {
+fn sync_name_index(on: bool, excluded: &[String], hard_drives: bool, drives: &[String]) {
     use std::sync::atomic::{AtomicU8, Ordering};
     // DirectLook reads these settings too: the index is rustyfiles' (a second indexer would walk
     // every drive again and write the same index files)
@@ -2459,6 +2620,7 @@ fn sync_name_index(on: bool, excluded: &[String], hard_drives: bool) {
     static STATE: AtomicU8 = AtomicU8::new(0);
     static EXCLUDED: parking_lot::Mutex<Option<Vec<String>>> = parking_lot::Mutex::new(None);
     static HARD_DRIVES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    static DRIVES: parking_lot::Mutex<Option<Vec<String>>> = parking_lot::Mutex::new(None);
     let list_changed = {
         let mut e = EXCLUDED.lock();
         let changed = e.as_deref() != Some(excluded);
@@ -2467,7 +2629,14 @@ fn sync_name_index(on: bool, excluded: &[String], hard_drives: bool) {
             rf_win::nameindex::set_excluded(&excluded.iter().map(std::path::PathBuf::from).collect::<Vec<_>>());
         }
         // (hard drives in or out: another set of roots, started anew like a changed list)
-        HARD_DRIVES.swap(hard_drives, Ordering::Relaxed) != hard_drives || changed
+        let mut changed = HARD_DRIVES.swap(hard_drives, Ordering::Relaxed) != hard_drives || changed;
+        let mut d = DRIVES.lock();
+        if d.as_deref() != Some(drives) {
+            *d = Some(drives.to_vec());
+            // a letter taken in or out is another set of roots, started anew like a changed list
+            changed = true;
+        }
+        changed
     };
     let want = if on { 2 } else { 1 };
     let was = STATE.swap(want, Ordering::Relaxed);
@@ -2480,6 +2649,7 @@ fn sync_name_index(on: bool, excluded: &[String], hard_drives: bool) {
         return;
     }
     let delay = if was == 0 { 5 } else { 0 };
+    let drives = drives.to_vec();
     std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_secs(delay));
         // extra instances (tests, the speed test's) leave it to the main one
@@ -2496,7 +2666,10 @@ fn sync_name_index(on: bool, excluded: &[String], hard_drives: bool) {
         // RUSTYFILES_INDEX_ROOTS="E:\;F:\" picks the roots (testing)
         let roots = match std::env::var("RUSTYFILES_INDEX_ROOTS") {
             Ok(v) => v.split(';').filter(|s| !s.is_empty()).map(std::path::PathBuf::from).collect(),
-            Err(_) => rf_win::indexer::local_roots(HARD_DRIVES.load(Ordering::Relaxed)),
+            // the drives picked one by one (empty: the automatic set — every local fixed
+            // NTFS/ReFS drive, plus hard drives per the setting; network drives only when picked)
+            Err(_) if drives.is_empty() => rf_win::indexer::local_roots(HARD_DRIVES.load(Ordering::Relaxed)),
+            Err(_) => rf_win::indexer::roots_for_letters(&drives),
         };
         rf_win::indexer::start(roots, dir);
     });

@@ -11599,12 +11599,6 @@
   "en": "Compact tray"
  },
  {
-  "id": "ae626bdb",
-  "key": "Sağ adadaki tepsi simgeleri birbirine daha yakın durur; aynı yere daha çok simge sığar.",
-  "tr": "Sağ adadaki tepsi simgeleri birbirine daha yakın durur; aynı yere daha çok simge sığar.",
-  "en": "The tray icons of the right island stand closer together; more icons fit in the same room."
- },
- {
   "id": "d8f517bd",
   "key": "rustyfiles'ı yeniden başlat",
   "tr": "rustyfiles'ı yeniden başlat",
@@ -12476,12 +12470,6 @@
   "key": "Tepsi iki satırda",
   "tr": "Tepsi iki satırda",
   "en": "Tray in two rows"
- },
- {
-  "id": "03429b74",
-  "key": "Sağ adadaki tepsi simgeleri olağan boylarında, iki satır halinde dizilir; aynı genişliğe iki kat simge sığar.",
-  "tr": "Sağ adadaki tepsi simgeleri olağan boylarında, iki satır halinde dizilir; aynı genişliğe iki kat simge sığar.",
-  "en": "The tray icons in the right island keep their usual size and stand in two rows: twice as many fit the same width."
  },
  {
   "id": "f19b9d2a",
@@ -15001,18 +14989,6 @@
   "en": "Throw the pointer to the very top of the screen and click a tab. Off, the strip above the tabs stays for grabbing the window."
  },
  {
-  "id": "cd401ec5",
-  "key": "Dock sag kenarda",
-  "tr": "Dock sag kenarda",
-  "en": "Dock on the right edge"
- },
- {
-  "id": "7ddaefd0",
-  "key": "Dock'u ekranin sag kenarina tasi. Kapaliyken alt kenarda kalir.",
-  "tr": "Dock'u ekranin sag kenarina tasi. Kapaliyken alt kenarda kalir.",
-  "en": "Move the dock to the right edge. When off, it stays at the bottom."
- },
- {
   "id": "8346535e",
   "key": "Ada göre sırala, A'dan Z'ye",
   "tr": "Ada göre sırala, A'dan Z'ye",
@@ -15076,24 +15052,142 @@
   "id": "bd057a64",
   "key": "Bağlı · ses, müzik",
   "tr": "Bağlı · ses, müzik",
-  "en": "Connected · voice, music"
+  "en": "Connected · voice, music",
+  "note": "Bluetooth headset status in the Control Centre: connected for calls (hands-free voice) and for media audio"
  },
  {
   "id": "a9b57a82",
   "key": "Bağlı · ses",
   "tr": "Bağlı · ses",
-  "en": "Connected · voice"
+  "en": "Connected · voice",
+  "note": "Bluetooth headset status: connected for calls only (hands-free voice audio)"
  },
  {
   "id": "4bfdd9d3",
   "key": "Bağlı · müzik",
   "tr": "Bağlı · müzik",
-  "en": "Connected · music"
+  "en": "Connected · music",
+  "note": "Bluetooth headset status: connected for media audio only (music, video sound)"
  },
  {
   "id": "9c595d54",
   "key": "Otomatik bağlan",
   "tr": "Otomatik bağlan",
-  "en": "Connect automatically"
+  "en": "Connect automatically",
+  "note": "a checkbox under the Wi-Fi password box: join this network by itself in future"
+ },
+ {
+  "id": "19e2c99d",
+  "key": "Dock sağ kenarda",
+  "tr": "Dock sağ kenarda",
+  "en": "Dock on the right edge"
+ },
+ {
+  "id": "a71428b1",
+  "key": "Dock'u ekranın sağ kenarına taşı. Kapalıyken alt kenarda kalır.",
+  "tr": "Dock'u ekranın sağ kenarına taşı. Kapalıyken alt kenarda kalır.",
+  "en": "Move the dock to the right edge. When off, it stays at the bottom."
+ },
+ {
+  "id": "af996016",
+  "key": "Bu klasörü filtrele",
+  "tr": "Bu klasörü filtrele",
+  "en": "Filter this folder"
+ },
+ {
+  "id": "9e680daf",
+  "key": "Yalnızca dosyalar",
+  "tr": "Yalnızca dosyalar",
+  "en": "Files only"
+ },
+ {
+  "id": "cd04e20a",
+  "key": "Yukarıdakiyle aynı",
+  "tr": "Yukarıdakiyle aynı",
+  "en": "Same as above"
+ },
+ {
+  "id": "cba0f573",
+  "key": "Önizleme panelinde küçük resmi olmayan öğeler için Windows simgeleri",
+  "tr": "Önizleme panelinde küçük resmi olmayan öğeler için Windows simgeleri",
+  "en": "Windows' icons in the preview pane for items without a thumbnail"
+ },
+ {
+  "id": "f1769221",
+  "key": "Tüm klasörleri daralt",
+  "tr": "Tüm klasörleri daralt",
+  "en": "Collapse all folders"
+ },
+ {
+  "id": "3d198f2c",
+  "key": "Windows masaüstünün yerleşimini kopyala",
+  "tr": "Windows masaüstünün yerleşimini kopyala",
+  "en": "Copy the Windows desktop layout"
+ },
+ {
+  "id": "0218bbfd",
+  "key": "rustyfiles masaüstü bir sonraki açılışında, simgelerin Windows masaüstündeki yerlerini yeniden alır; böylece simgeleriniz karışmaz. Windows'un masaüstü kullanılırken bu anahtarı açıp \"Windows'un kendi masaüstünü kullan\"ı kapatın. Kopyalanınca kendiliğinden kapanır; rustyfiles masaüstündeki mevcut yerleşimin yerini alır.",
+  "tr": "rustyfiles masaüstü bir sonraki açılışında, simgelerin Windows masaüstündeki yerlerini yeniden alır; böylece simgeleriniz karışmaz. Windows'un masaüstü kullanılırken bu anahtarı açıp \"Windows'un kendi masaüstünü kullan\"ı kapatın. Kopyalanınca kendiliğinden kapanır; rustyfiles masaüstündeki mevcut yerleşimin yerini alır.",
+  "en": "The next time the rustyfiles desktop starts, it takes the icon positions from the Windows desktop again, so your icons are not mixed up. While Windows' desktop is in use, turn this on and turn off \"Use Windows' own desktop\". It turns itself off once copied, and replaces the layout the rustyfiles desktop has now."
+ },
+ {
+  "id": "7d965929",
+  "key": "Sürücüleri gruplara ayır",
+  "tr": "Sürücüleri gruplara ayır",
+  "en": "Split the drives into groups"
+ },
+ {
+  "id": "c3f0ab9e",
+  "key": "Yerel diskler, çıkarılabilir sürücüler (USB, disk) ve ağ sürücüleri ayrı başlıklar altında gösterilir, Bu bilgisayar'daki gibi.",
+  "tr": "Yerel diskler, çıkarılabilir sürücüler (USB, disk) ve ağ sürücüleri ayrı başlıklar altında gösterilir, Bu bilgisayar'daki gibi.",
+  "en": "Local disks, removable drives (USB, discs) and network drives are shown under their own headings, as in This PC."
+ },
+ {
+  "id": "8d5106e6",
+  "key": "Yerel diskler",
+  "tr": "Yerel diskler",
+  "en": "Local disks"
+ },
+ {
+  "id": "3e10ae30",
+  "key": "Çıkarılabilir sürücüler",
+  "tr": "Çıkarılabilir sürücüler",
+  "en": "Removable drives"
+ },
+ {
+  "id": "f6c1940c",
+  "key": "Ağ sürücüleri",
+  "tr": "Ağ sürücüleri",
+  "en": "Network drives"
+ },
+ {
+  "id": "e3f873e0",
+  "key": "Dizine alınacak sürücüler",
+  "tr": "Dizine alınacak sürücüler",
+  "en": "Drives to index"
+ },
+ {
+  "id": "e0782fe3",
+  "key": "Ağ sürücüleri (SMB paylaşımları) buradan seçilirse dizine alınır: değişiklikler izlenir ve dizin arada bir yeniden taranır. Hiçbir sürücü seçilmemişse yerel diskler otomatik dizine alınır.",
+  "tr": "Ağ sürücüleri (SMB paylaşımları) buradan seçilirse dizine alınır: değişiklikler izlenir ve dizin arada bir yeniden taranır. Hiçbir sürücü seçilmemişse yerel diskler otomatik dizine alınır.",
+  "en": "Network drives (SMB shares) are indexed when picked here: changes are watched and the index is walked again now and then. With no drive picked, local drives are indexed automatically."
+ },
+ {
+  "id": "c37c3a51",
+  "key": "Her yerde ara",
+  "tr": "Her yerde ara",
+  "en": "Search everywhere"
+ },
+ {
+  "id": "3aae437a",
+  "key": "Sağ adadaki tepsi simgeleri olağan boylarında, iki satır halinde dizilir; aynı genişliğe iki kat simge sığar. Yalnızca adada gösterilen program simgelerine uygulanır: ^ panelindekilere ve Windows'un kendi göstergelerine (ağ, ses, güvenlik) uygulanmaz.",
+  "tr": "Sağ adadaki tepsi simgeleri olağan boylarında, iki satır halinde dizilir; aynı genişliğe iki kat simge sığar. Yalnızca adada gösterilen program simgelerine uygulanır: ^ panelindekilere ve Windows'un kendi göstergelerine (ağ, ses, güvenlik) uygulanmaz.",
+  "en": "The tray icons in the right island keep their usual size and stand in two rows: twice as many fit the same width. Applies only to the program icons shown on the island, not to those in the ^ panel or Windows' own indicators (network, sound, security)."
+ },
+ {
+  "id": "2e8c7ea1",
+  "key": "Sağ adadaki tepsi simgeleri birbirine daha yakın durur; aynı yere daha çok simge sığar. Yalnızca adada gösterilen program simgelerine uygulanır: ^ panelindekilere ve Windows'un kendi göstergelerine (ağ, ses, güvenlik) uygulanmaz.",
+  "tr": "Sağ adadaki tepsi simgeleri birbirine daha yakın durur; aynı yere daha çok simge sığar. Yalnızca adada gösterilen program simgelerine uygulanır: ^ panelindekilere ve Windows'un kendi göstergelerine (ağ, ses, güvenlik) uygulanmaz.",
+  "en": "The tray icons of the right island stand closer together; more icons fit in the same room. Applies only to the program icons shown on the island, not to those in the ^ panel or Windows' own indicators (network, sound, security)."
  }
 ]
