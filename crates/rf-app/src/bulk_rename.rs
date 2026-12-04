@@ -65,7 +65,8 @@ pub(crate) fn can_bulk_rename(paths: &[PathBuf]) -> bool {
     };
     paths.len() >= 2
         && !rf_win::ftp::is_ftp(dir)
-        && paths.iter().all(|p| p.parent() == Some(dir) && crate::archive_view::split_inside(p).is_none())
+        && !crate::archive_view::is_browsable_path_by_name(dir)
+        && paths.iter().all(|p| p.parent() == Some(dir))
 }
 
 pub fn new(paths: Vec<PathBuf>, window: &mut Window, cx: &mut Context<BulkRename>) -> BulkRename {
