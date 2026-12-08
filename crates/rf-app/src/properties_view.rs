@@ -2061,7 +2061,7 @@ fn row(p: &Palette, k: &'static str, v: String) -> AnyElement {
         .items_start()
         .py(px(7.))
         .text_sm()
-        .child(div().w(px(150.)).flex_shrink_0().text_color(p.text_secondary).child(k))
+        .child(div().w(px(130.)).flex_shrink_0().text_color(p.text_secondary).child(k))
         .child(value_cell(p, group, v))
         .into_any_element()
 }
@@ -2107,7 +2107,7 @@ fn row_dyn(p: &Palette, k: String, v: String) -> AnyElement {
         .items_start()
         .py(px(7.))
         .text_sm()
-        .child(div().w(px(150.)).flex_shrink_0().overflow_hidden().text_ellipsis().text_color(p.text_secondary).child(k))
+        .child(div().w(px(130.)).flex_shrink_0().overflow_hidden().text_ellipsis().text_color(p.text_secondary).child(k))
         .child(value_cell(p, group, v))
         .into_any_element()
 }
@@ -2120,7 +2120,7 @@ fn row_with(p: &Palette, k: &'static str, v: String, action: AnyElement) -> AnyE
         .items_center()
         .py(px(5.))
         .text_sm()
-        .child(div().w(px(150.)).flex_shrink_0().text_color(p.text_secondary).child(k))
+        .child(div().w(px(130.)).flex_shrink_0().text_color(p.text_secondary).child(k))
         .child(div().flex_1().min_w_0().child(v))
         .child(action)
         .into_any_element()
@@ -2155,32 +2155,27 @@ fn link_button(p: &Palette, id: &'static str, icon: L, label: &'static str) -> S
         .child(label)
 }
 
-fn text_field(p: &Palette, input: &Entity<InputState>) -> AnyElement {
-    div()
-        .flex_1()
-        .min_w_0()
-        .h(px(30.))
-        .px_2()
-        .flex()
-        .items_center()
-        .rounded(theme::RADIUS_SM)
-        .bg(p.content_bg)
-        .border_1()
-        .border_color(p.border)
-        .child(crate::text_menu::input(input).appearance(false))
-        .into_any_element()
+fn text_field(_p: &Palette, input: &Entity<InputState>) -> AnyElement {
+    div().flex_1().min_w_0().child(crate::text_menu::input(input)).into_any_element()
 }
 
 fn card(p: &Palette, rows: Vec<AnyElement>) -> AnyElement {
+    let mut children = Vec::with_capacity(rows.len() * 2);
+    for (i, r) in rows.into_iter().enumerate() {
+        if i > 0 {
+            children.push(div().w_full().h(px(1.)).bg(p.divider).into_any_element());
+        }
+        children.push(r);
+    }
     v_flex()
         .w_full()
         .px_4()
-        .py_2()
+        .py_1()
         .rounded(theme::RADIUS)
         .bg(p.card_bg)
         .border_1()
         .border_color(p.border)
-        .children(rows)
+        .children(children)
         .into_any_element()
 }
 
@@ -2268,24 +2263,23 @@ impl Render for PropsView {
         if !pages.iter().any(|(pg, _)| *pg == self.page) {
             self.page = Page::General;
         }
-        let mut tabs = h_flex().flex_wrap().p(px(2.)).gap(px(2.)).rounded(theme::RADIUS_SM).bg(p.content_bg).border_1().border_color(p.border);
+        let mut tabs = h_flex().w_full().gap_1().border_b_1().border_color(p.divider);
         let show_tabs = pages.len() > 1;
         for (pg, label) in pages {
             let on = pg == self.page;
             tabs = tabs.child(
                 div()
                     .id(label)
-                    .flex_grow(1.)
-                    .h(px(28.))
-                    .px_2()
+                    .h(px(32.))
+                    .px_3()
                     .whitespace_nowrap()
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded(px(4.))
                     .text_sm()
-                    .when(on, |d| d.bg(p.card_bg).shadow_sm().font_weight(FontWeight::MEDIUM))
-                    .when(!on, |d| d.text_color(p.text_secondary).hover(|s| s.bg(p.hover)))
+                    .border_b_2()
+                    .when(on, |d| d.border_color(p.accent).text_color(p.text).font_weight(FontWeight::SEMIBOLD))
+                    .when(!on, |d| d.border_color(gpui_kit::transparent_black()).text_color(p.text_secondary).hover(|s| s.text_color(p.text)))
                     .child(label)
                     .on_click(cx.listener(move |v, _, _, cx| {
                         v.page = pg;
