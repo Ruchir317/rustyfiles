@@ -110,7 +110,7 @@ fn open_on_display(paths: Vec<PathBuf>, images: Entity<ImageCache>, locked: bool
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(display, size(px(w), px(h)), cx))),
         display_id: display,
-        window_min_size: Some(size(px(420.), px(460.))),
+        window_min_size: Some(size(px(MIN_SIZE[0]), px(MIN_SIZE[1]))),
         window_background: crate::theme::cleartype_material(WindowBackgroundAppearance::MicaBackdrop),
         ..TitleBar::window_options()
     };
@@ -120,11 +120,14 @@ fn open_on_display(paths: Vec<PathBuf>, images: Entity<ImageCache>, locked: bool
         cx.new(|cx| {
             let mut v = PropsView::new(paths, images, window, cx);
             v.locked = locked;
-            // (opened on a page of its own: the Hashes of one file, see `open_hashes`; the page is there once the item is read)
-            if start == Page::Hashes && v.paths.len() == 1 && v.paths[0].is_file() {
+            let eff = default_start_page(&v.paths, start);
+            // (opened on a page of its own: Hashes, or Shortcut / WebShortcut when opening a .lnk / .url)
+            if eff == Page::Hashes && v.paths.len() == 1 && v.paths[0].is_file() {
                 let path = v.paths[0].clone();
                 v.hash = Some(cx.new(|cx| crate::hash_panel::HashPanel::new(path, cx)));
                 v.start_page = Some(Page::Hashes);
+            } else if eff != Page::General {
+                v.start_page = Some(eff);
             }
             v
         })
@@ -150,9 +153,20 @@ fn items_changed(window: AnyWindowHandle, paths: &[PathBuf]) {
 }
 
 /// The Properties window's size the first time (logical px).
-pub const DEFAULT_SIZE: [f32; 2] = [460., 600.];
+pub const DEFAULT_SIZE: [f32; 2] = [520., 640.];
 /// The window's least size (as `window_min_size`).
-const MIN_SIZE: [f32; 2] = [420., 460.];
+const MIN_SIZE: [f32; 2] = [460., 460.];
+
+fn default_start_page(paths: &[PathBuf], start: Page) -> Page {
+    if start != Page::General || paths.len() != 1 {
+        return start;
+    }
+    match ext_of(&paths[0]).as_str() {
+        "lnk" => Page::Shortcut,
+        "url" | "website" => Page::WebShortcut,
+        _ => Page::General,
+    }
+}
 
 /// `wanted`, no smaller than [`MIN_SIZE`] and no larger than 90 % of the display (`screen`, when known).
 fn fit_size(wanted: [f32; 2], screen: Option<[f32; 2]>) -> [f32; 2] {
@@ -188,11 +202,25 @@ mod size_tests {
         // a laptop at 150 %: 1366 x 768 physical is about 910 x 512 logical
         assert_eq!(fit_size([500., 680.], Some([910., 512.])), [500., 460.8]);
         // never under the least size
-        assert_eq!(fit_size([100., 100.], None), [420., 460.]);
+        assert_eq!(fit_size([100., 100.], None), [460., 460.]);
+    }
+
+    #[test]
+    fn shortcuts_open_on_shortcut_tab_by_default() {
+        use super::{Page, default_start_page};
+        use std::path::PathBuf;
+        assert_eq!(default_start_page(&[PathBuf::from(r"C:\App\a.lnk")], Page::General), Page::Shortcut);
+        assert_eq!(default_start_page(&[PathBuf::from(r"C:\App\a.URL")], Page::General), Page::WebShortcut);
+        assert_eq!(default_start_page(&[PathBuf::from(r"C:\App\a.txt")], Page::General), Page::General);
+        assert_eq!(
+            default_start_page(&[PathBuf::from(r"C:\App\a.lnk"), PathBuf::from(r"C:\App\b.lnk")], Page::General),
+            Page::General
+        );
+        assert_eq!(default_start_page(&[PathBuf::from(r"C:\App\a.lnk")], Page::Hashes), Page::Hashes);
     }
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 enum Page {
     General,
     Shortcut,
@@ -1432,7 +1460,7 @@ impl PropsView {
                     field(t!("Hedef"), &inp.target),
                     field(t!("Bağımsız değişkenler"), &inp.args),
                     field(t!("Başlangıç yeri"), &inp.dir),
-                    field(t!("Açıklama"), &inp.comment),
+                    field(t!("Yorum"), &inp.comment),
                     hotkey_row,
                     h_flex()
                         .w_full()
@@ -2249,7 +2277,8 @@ impl Render for PropsView {
                     .id(label)
                     .flex_grow(1.)
                     .h(px(28.))
-                    .px_3()
+                    .px_2()
+                    .whitespace_nowrap()
                     .flex()
                     .items_center()
                     .justify_center()
@@ -2335,16 +2364,23 @@ impl Render for PropsView {
             )
             .child(
                 v_flex()
+                    .flex_shrink_0()
+                    .px_5()
+                    .pt_2()
+                    .pb_3()
+                    .gap_3()
+                    .child(h_flex().gap_3().items_center().child(div().size(px(48.)).flex_shrink_0().flex().items_center().justify_center().child(icon)).child(name))
+                    .when(show_tabs, |d| d.child(tabs)),
+            )
+            .child(
+                v_flex()
                     .id("props-body")
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
                     .px_5()
-                    .pt_2()
                     .pb_4()
                     .gap_4()
-                    .child(h_flex().gap_3().items_center().child(div().size(px(48.)).flex_shrink_0().flex().items_center().justify_center().child(icon)).child(name))
-                    .when(show_tabs, |d| d.child(tabs))
                     .children(body),
             )
             .child(
