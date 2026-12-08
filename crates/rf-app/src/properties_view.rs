@@ -2263,38 +2263,54 @@ impl Render for PropsView {
         if !pages.iter().any(|(pg, _)| *pg == self.page) {
             self.page = Page::General;
         }
-        let mut tabs = h_flex().w_full().gap_1().border_b_1().border_color(p.divider);
         let show_tabs = pages.len() > 1;
-        for (pg, label) in pages {
+        let tab_btn = |pg: Page, label: &'static str| {
             let on = pg == self.page;
-            tabs = tabs.child(
-                div()
-                    .id(label)
-                    .h(px(32.))
-                    .px_3()
-                    .whitespace_nowrap()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .text_sm()
-                    .border_b_2()
-                    .when(on, |d| d.border_color(p.accent).text_color(p.text).font_weight(FontWeight::SEMIBOLD))
-                    .when(!on, |d| d.border_color(gpui_kit::transparent_black()).text_color(p.text_secondary).hover(|s| s.text_color(p.text)))
-                    .child(label)
-                    .on_click(cx.listener(move |v, _, _, cx| {
-                        v.page = pg;
-                        match pg {
-                            Page::Hashes if v.hash.is_none() => {
-                                let path = v.paths[0].clone();
-                                v.hash = Some(cx.new(|cx| crate::hash_panel::HashPanel::new(path, cx)));
-                            }
-                            Page::Security | Page::Details => v.load_security(cx),
-                            _ => {}
+            div()
+                .id(label)
+                .flex_1()
+                .h(px(32.))
+                .px_2()
+                .whitespace_nowrap()
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_sm()
+                .border_b_2()
+                .when(on, |d| d.border_color(p.accent).text_color(p.text).font_weight(FontWeight::SEMIBOLD))
+                .when(!on, |d| d.border_color(gpui_kit::transparent_black()).text_color(p.text_secondary).hover(|s| s.text_color(p.text)))
+                .child(label)
+                .on_click(cx.listener(move |v, _, _, cx| {
+                    v.page = pg;
+                    match pg {
+                        Page::Hashes if v.hash.is_none() => {
+                            let path = v.paths[0].clone();
+                            v.hash = Some(cx.new(|cx| crate::hash_panel::HashPanel::new(path, cx)));
                         }
-                        cx.notify();
-                    })),
-            );
-        }
+                        Page::Security | Page::Details => v.load_security(cx),
+                        _ => {}
+                    }
+                    cx.notify();
+                }))
+        };
+        let split_rows = pages.len() > 5 && f32::from(window.viewport_size().width) < 600.;
+        let tabs = if split_rows {
+            let mid = pages.len().div_ceil(2);
+            let (top, bottom) = pages.split_at(mid);
+            v_flex()
+                .w_full()
+                .child(h_flex().w_full().gap_1().border_b_1().border_color(p.divider).children(top.iter().map(|&(pg, l)| tab_btn(pg, l))))
+                .child(h_flex().w_full().gap_1().border_b_1().border_color(p.divider).children(bottom.iter().map(|&(pg, l)| tab_btn(pg, l))))
+                .into_any_element()
+        } else {
+            h_flex()
+                .w_full()
+                .gap_1()
+                .border_b_1()
+                .border_color(p.divider)
+                .children(pages.iter().map(|&(pg, l)| tab_btn(pg, l)))
+                .into_any_element()
+        };
 
         let body: Vec<AnyElement> = match self.page {
             Page::General => self.render_general(&p, cx),
