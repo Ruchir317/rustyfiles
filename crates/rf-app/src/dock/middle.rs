@@ -1531,8 +1531,9 @@ impl Render for MiddleIsland {
             super::thin::fit_glass(&mut glass_px, bottom_px, &sq, scale, full_px);
             glass_px[3] / env.scale
         };
-        let physical_glass = physical(glass_px);
-        let parts = hit::parts(physical_glass, rf_win::dock::layout::px(radius(), scale) as f32, &boxes, (physical_w * scale).round() as i32, (physical_h * scale).round() as i32);
+        let empty = pic.glass[2] <= 24.0;
+        let physical_glass = if empty { super::backdrop::NO_SHAPE } else { physical(glass_px) };
+        let parts = if empty { Vec::new() } else { hit::parts(physical_glass, rf_win::dock::layout::px(radius(), scale) as f32, &boxes, (physical_w * scale).round() as i32, (physical_h * scale).round() as i32) };
         host::set_middle_frame(mon, &self.glass, physical_glass, parts, cx);
         // side islands that are as tall as the dock (a setting) are as low as it is while it is thin
         host::set_side_squeeze(mon, &sq, cx);
@@ -1716,7 +1717,7 @@ impl Render for MiddleIsland {
 
         // The glass paints its own fill only while the engine's glass is not running. The window is bigger than the glass, so the fill is
         // the glass's rectangle in it (`pic.glass`), not the whole view; its colours are the tone's, as on main.
-        let fill = fallback.then(|| {
+        let fill = (fallback && !empty).then(|| {
             div()
                 .absolute()
                 .when(!vertical, |d| d.left(u(pic.glass[0])).top(u(pic.glass[1])).w(u(pic.glass[2])).h(px(glass_h)))

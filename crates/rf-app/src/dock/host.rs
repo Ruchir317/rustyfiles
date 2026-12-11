@@ -1661,8 +1661,11 @@ fn setup_jobs(dock: &Dock, geo: &Geo) -> Vec<Setup> {
         .map(|p| {
             let pl = geo.placement(p.kind);
             let unit = if p.kind == Kind::Middle { geo.unit } else { geo.side_unit };
-            p.glass.borrow_mut().set_shape(pl.glass_in_window());
-            Setup { job: Job { hwnd: p.hwnd, window: pl.window, parts: Some(rest_parts(&pl, unit)) }, glass: p.glass.clone(), unit }
+            let empty = p.kind == Kind::Middle && geo.widths.middle <= 24.0;
+            let shape = if empty { super::backdrop::NO_SHAPE } else { pl.glass_in_window() };
+            let parts = if empty { Vec::new() } else { rest_parts(&pl, unit) };
+            p.glass.borrow_mut().set_shape(shape);
+            Setup { job: Job { hwnd: p.hwnd, window: pl.window, parts: Some(parts) }, glass: p.glass.clone(), unit }
         })
         .collect()
 }
