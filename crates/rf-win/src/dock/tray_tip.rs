@@ -156,7 +156,7 @@ pub const PAD_X: f32 = 10.0;
 pub const PAD_Y: f32 = 6.0;
 pub const LINE_H: f32 = 16.0;
 /// The most lines shown; the rest is cut.
-pub const MAX_LINES: usize = 4;
+pub const MAX_LINES: usize = 12;
 /// The gap between the icon's top edge and the window's bottom edge, logical px.
 pub const GAP: f32 = 8.0;
 
