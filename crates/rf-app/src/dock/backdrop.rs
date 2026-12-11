@@ -190,6 +190,7 @@ impl IslandGlass {
     /// magnification, so it must cost nothing when nothing moved. The engine takes the change as one constant and one draw (only the
     /// shape differs from the options it holds).
     pub fn set_shape(&mut self, shape: [f32; 4]) {
+        let shape = if shape[2] <= 24.0 * self.scale || shape[3] <= 24.0 * self.scale { NO_SHAPE } else { shape };
         if shape == self.shape {
             return;
         }
