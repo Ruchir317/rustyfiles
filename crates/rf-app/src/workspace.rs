@@ -1897,6 +1897,12 @@ impl Workspace {
     /// middle click or Ctrl+click: in front or behind as Settings › General › "Always switch to a newly opened tab" says, the
     /// same as from the list; `shift` turns it round for this one click, as in browsers.
     pub(crate) fn open_tab_as_set(&mut self, loc: Location, shift: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if !matches!(loc, Location::Home)
+            && let Some(ix) = self.tab_showing(&loc, cx)
+        {
+            self.activate(ix, window, cx);
+            return;
+        }
         let keep = self.active;
         self.open_tab(loc, window, cx);
         if cx.global::<crate::settings::Settings>().focus_new_tab == shift {
@@ -1905,9 +1911,8 @@ impl Workspace {
     }
 
     pub fn open_tab(&mut self, loc: Location, window: &mut Window, cx: &mut Context<Self>) {
-        // Settings, the Recycle Bin and HyperDownload's page are one tab per window: a second request goes to the tab that is there
-        // (issues 281, 300, 1412). Home is not in this rule: a new tab IS a Home tab.
-        if one_tab_per_window(&loc)
+        // Reuse an existing tab showing `loc` (Home is not in this rule: a new tab IS a Home tab).
+        if !matches!(loc, Location::Home)
             && let Some(ix) = self.tab_showing(&loc, cx)
         {
             self.activate(ix, window, cx);
