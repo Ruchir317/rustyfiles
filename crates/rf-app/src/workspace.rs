@@ -1905,9 +1905,8 @@ impl Workspace {
     }
 
     pub fn open_tab(&mut self, loc: Location, window: &mut Window, cx: &mut Context<Self>) {
-        // Settings, the Recycle Bin and HyperDownload's page are one tab per window: a second request goes to the tab that is there
-        // (issues 281, 300, 1412). Home is not in this rule: a new tab IS a Home tab.
-        if one_tab_per_window(&loc)
+        // Reuse an existing tab showing `loc` (Home is not in this rule: a new tab IS a Home tab).
+        if !matches!(loc, Location::Home)
             && let Some(ix) = self.tab_showing(&loc, cx)
         {
             self.activate(ix, window, cx);
