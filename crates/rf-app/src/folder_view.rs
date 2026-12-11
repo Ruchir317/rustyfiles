@@ -10287,11 +10287,17 @@ impl Render for FolderView {
             .on_mouse_down(MouseButton::Middle, cx.listener(|this, ev: &MouseDownEvent, window, cx| this.begin_autoscroll(ev.position, window, cx)))
             .on_mouse_down(
                 MouseButton::Navigate(NavigationDirection::Back),
-                cx.listener(|this, _: &MouseDownEvent, _, cx| this.back(cx)),
+                cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                    crate::hover_tip::dismiss(cx);
+                    this.back(cx);
+                }),
             )
             .on_mouse_down(
                 MouseButton::Navigate(NavigationDirection::Forward),
-                cx.listener(|this, _: &MouseDownEvent, _, cx| this.forward(cx)),
+                cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                    crate::hover_tip::dismiss(cx);
+                    this.forward(cx);
+                }),
             )
             .relative()
             .child(content)
