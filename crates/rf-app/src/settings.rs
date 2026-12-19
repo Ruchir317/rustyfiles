@@ -2035,6 +2035,8 @@ pub struct Settings {
     pub dock_hyperisland: bool,
     /// A middle click on a window's card in the hover preview asks that window to close, as on Windows' taskbar (off).
     pub dock_preview_middle_close: bool,
+    /// Middle-clicking a running app's dock icon ends its task instead of opening another instance (issue 4209).
+    pub dock_middle_end_task: bool,
     /// A right click on an app's icon in the dock opens the dock's own app menu (on). Off: it does nothing, as before.
     pub dock_app_menu: bool,
     /// A right click in the room between two islands of the dock, or between the dock and the edge it stands at, opens the dock's own
@@ -2623,6 +2625,7 @@ impl Default for Settings {
             dock_hover_previews: true,
             dock_hyperisland: false,
             dock_preview_middle_close: false,
+            dock_middle_end_task: false,
             dock_app_menu: true,
             dock_gap_menu: false,
             dock_thin_when_maximized: true,
