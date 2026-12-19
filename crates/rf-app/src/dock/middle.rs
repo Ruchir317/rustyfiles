@@ -1430,9 +1430,10 @@ impl MiddleIsland {
         }
     }
 
-    fn middle_click(&mut self, ix: usize) {
+    fn middle_click(&mut self, ix: usize, cx: &App) {
         if let Some(DockItem::App(app)) = self.items.get(ix) {
-            super::actions::middle_click_app(app);
+            let end_task = cx.try_global::<crate::settings::Settings>().is_some_and(|s| s.dock_middle_end_task);
+            super::actions::middle_click_dock_icon(app, end_task);
         }
     }
 }
@@ -1955,7 +1956,7 @@ impl Render for MiddleIsland {
                             }
                             me.right_click(ix, cx);
                         }))
-                        .on_mouse_up(MouseButton::Middle, cx.listener(move |me, _, _, _| me.middle_click(ix)))
+                        .on_mouse_up(MouseButton::Middle, cx.listener(move |me, _, _, cx| me.middle_click(ix, cx)))
                         .on_scroll(cx.listener(move |me, ev: &ScrollEvent, _, cx| me.item_scrolled(ix, ev, cx)))
                         .into_any_element()
                 }
@@ -2127,7 +2128,7 @@ impl Render for MiddleIsland {
                             }
                             me.right_click(ix, cx);
                         }))
-                        .on_mouse_up(MouseButton::Middle, cx.listener(move |me, _, _, _| me.middle_click(ix)))
+                        .on_mouse_up(MouseButton::Middle, cx.listener(move |me, _, _, cx| me.middle_click(ix, cx)))
                         .on_scroll(cx.listener(move |me, ev: &ScrollEvent, _, cx| me.item_scrolled(ix, ev, cx)))
                         .into_any_element()
                 }

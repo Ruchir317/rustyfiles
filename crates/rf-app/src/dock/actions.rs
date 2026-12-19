@@ -169,6 +169,24 @@ pub fn middle_click_app(app: &DockApp) {
     perform(rf_win::dock::model::middle_click_action(), app.launch.clone(), |_| {});
 }
 
+/// Whether a middle click on a dock icon should end the app's task instead of launching another instance (issue 4209).
+pub(crate) fn should_end_task_on_middle_click(end_task_setting: bool, has_windows: bool) -> bool {
+    end_task_setting && has_windows
+}
+
+/// A middle click on a dock icon: end the app's task when enabled and running, else launch another instance (issue 4209).
+pub fn middle_click_dock_icon(app: &DockApp, end_task_setting: bool) {
+    if should_end_task_on_middle_click(end_task_setting, !app.windows.is_empty()) {
+        let (windows, name) = (rf_win::dock::winops::refs(&app.windows), app.name.clone());
+        std::thread::spawn(move || {
+            let (ended, refused) = rf_win::dock::winops::end_task(&windows);
+            log::info!("dock: middle-click end task for {name:?}: {ended} process(es) ended, {refused} refused");
+        });
+        return;
+    }
+    middle_click_app(app);
+}
+
 fn perform(action: ClickAction, launch: Option<Launch>, done: impl FnOnce(Option<String>) + Send + 'static) {
     // Every action talks to another program: starting it, or sending a window of it a show / minimise request. A program that
     // hangs would hold up whichever thread asks, so none of it runs on the UI thread. Any thread of this process may bring a window
@@ -224,5 +242,13 @@ mod tests {
         assert!(!downloads[0].is_empty());
         let tm = place_args(Place::TaskManager);
         assert_eq!(tm, vec!["taskmgr".to_string()]);
+    }
+
+    #[test]
+    fn middle_click_ends_task_only_when_enabled_and_running() {
+        assert!(!should_end_task_on_middle_click(false, true));
+        assert!(!should_end_task_on_middle_click(false, false));
+        assert!(!should_end_task_on_middle_click(true, false));
+        assert!(should_end_task_on_middle_click(true, true));
     }
 }
