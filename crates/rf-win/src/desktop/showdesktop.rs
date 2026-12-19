@@ -111,6 +111,28 @@ pub fn explorer_toggle_desktop() -> windows::core::Result<()> {
     }
 }
 
+static SHUTDOWN_DIALOG_OPEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Opens Windows' "Shut Down Windows" dialog (what Alt+F4 on Explorer's desktop does, issue 4166).
+/// Runs on a background STA thread so the modal shell dialog does not block the desktop window procedure.
+pub fn open_shutdown_dialog() {
+    use std::sync::atomic::Ordering;
+    if SHUTDOWN_DIALOG_OPEN.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    std::thread::spawn(|| {
+        use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx};
+        use windows::Win32::UI::Shell::{IShellDispatch, Shell};
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+            if let Ok(shell) = CoCreateInstance::<_, IShellDispatch>(&Shell, None, CLSCTX_INPROC_SERVER) {
+                let _ = shell.ShutdownWindows();
+            }
+        }
+        SHUTDOWN_DIALOG_OPEN.store(false, Ordering::Release);
+    });
+}
+
 /// The real system. COMPILED, NEVER RUN: it would minimize and restore the user's windows.
 pub struct SystemOps;
 

@@ -281,9 +281,12 @@ unsafe extern "system" fn cover_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARA
             }
             return r;
         }
-        // Alt+F4 on the desktop closes nothing (the toolkit would close the window and with it the desktop)
+        // Alt+F4 on the desktop opens Windows' "Shut Down Windows" box instead of closing the cover window (issue 4166)
         WM_CLOSE => return LRESULT(0),
-        WM_SYSCOMMAND if (wp.0 & 0xFFF0) == SC_CLOSE as usize => return LRESULT(0),
+        WM_SYSCOMMAND if (wp.0 & 0xFFF0) == SC_CLOSE as usize => {
+            super::showdesktop::open_shutdown_dialog();
+            return LRESULT(0);
+        }
         WM_NCDESTROY => {
             covers().retain(|c| c.hwnd != key);
         }
