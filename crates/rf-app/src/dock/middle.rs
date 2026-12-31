@@ -977,8 +977,7 @@ impl MiddleIsland {
             && super::empty::middle_is_empty(self.last_glass, &self.last_icons, point)
             && cx.try_global::<Settings>().is_some_and(|s| s.dock_collapse_to_running)
         {
-            self.collapsed_to_running = !self.collapsed_to_running;
-            self.apply(self.last_groups.clone(), self.last_foreground, cx);
+            self.collapse_after_double(cx);
         }
         self.pressed();
     }
@@ -1025,6 +1024,22 @@ impl MiddleIsland {
             let _ = this.update(cx, |me, cx| {
                 if let Some(ix) = me.items.iter().position(|i| same_item(i, &item)) {
                     me.click(ix, shift, cx);
+                }
+            });
+        }));
+    }
+
+    /// Toggles `collapsed_to_running` once no second click arrives (so a double-click on empty glass still runs Show Desktop /
+    /// HyperIsland without collapsing the pins first; issue 7905).
+    fn collapse_after_double(&mut self, cx: &mut Context<Self>) {
+        // SAFETY: it reads a system setting and takes nothing.
+        let wait = unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetDoubleClickTime() }.min(GAP_WAIT_MS);
+        self.gap_click = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_millis(u64::from(wait))).await;
+            let _ = this.update(cx, |me, cx| {
+                if cx.try_global::<Settings>().is_some_and(|s| s.dock_collapse_to_running) {
+                    me.collapsed_to_running = !me.collapsed_to_running;
+                    me.apply(me.last_groups.clone(), me.last_foreground, cx);
                 }
             });
         }));
@@ -3205,6 +3220,7 @@ mod tests {
     use super::format_task_title;
     use super::nth_app;
     use super::pins_here;
+    use super::collapse_idle_pins;
     use super::split_idle_pins;
     use super::split_own_left;
     use super::take_idle_pins;
@@ -3450,7 +3466,11 @@ mod tests {
 
     #[test]
     fn collapse_idle_pins_hides_only_idle_pins_and_stray_separators() {
+        use super::{DockItem, Task, model};
         use rf_win::dock::{IconSource, Launch, PinnedApp};
+        let app_keys = |items: &[DockItem]| -> Vec<String> {
+            items.iter().filter_map(|i| match i { DockItem::App(a) => Some(a.key.clone()), _ => None }).collect()
+        };
         let pin = |id: &str| PinnedApp { name: id.into(), aumid: Some(id.into()), exe: None, launch: Launch::Packaged(id.into()), icon: IconSource::Packaged(id.into()) };
         let task = |hwnd: isize, id: &str| Task { hwnd, title: id.into(), pid: hwnd as u32, exe: None, app_id: Some(id.into()), minimized: false, relaunch: None };
         let pins = vec![pin("a"), pin("b")];
